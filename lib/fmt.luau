@@ -1,0 +1,242 @@
+--!strict
+-- Formatting helpers: ages, agent labels/icons, percent-encoding, snippet spans.
+
+local i18n = require("./i18n")
+local fmt = {}
+
+local MONTHS = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"}
+
+-- Compact age from a millisecond timestamp: now, 5m, 3h, 2d, then a calendar date.
+function fmt.age(ms: number): string
+	local now = os.time()
+	local diff = now * 1000 - ms
+	if diff < 60000 then
+		return i18n.t("time.now", "now")
+	elseif diff < 3600000 then
+		return i18n.t("time.min_short", "{n}m", { n = math.floor(diff / 60000) })
+	elseif diff < 86400000 then
+		return i18n.t("time.hour_short", "{n}h", { n = math.floor(diff / 3600000) })
+	elseif diff < 604800000 then
+		return i18n.t("time.day_short", "{n}d", { n = math.floor(diff / 86400000) })
+	end
+	local t = os.date("*t", math.floor(ms / 1000)) :: any
+	local this_year = (os.date("*t", now) :: any).year
+	local month = i18n.t("time.months." .. tostring(t.month), MONTHS[t.month])
+	if t.year == this_year then return i18n.t("time.date_md", "{month} {day}", { month = month, day = t.day }) end
+	return i18n.t("time.date_my", "{month} {year}", { month = month, year = t.year })
+end
+
+-- Long relative time for sentences: "just now", "5 minutes ago", "on Mar 2".
+function fmt.ago(ms: number): string
+	local diff = os.time() * 1000 - ms
+	if diff < 60000 then return i18n.t("time.just_now", "just now") end
+	if diff < 3600000 then return i18n.plural("time.min_ago", math.floor(diff / 60000), "{count} minute ago", "{count} minutes ago") end
+	if diff < 86400000 then return i18n.plural("time.hour_ago", math.floor(diff / 3600000), "{count} hour ago", "{count} hours ago") end
+	if diff < 604800000 then return i18n.plural("time.day_ago", math.floor(diff / 86400000), "{count} day ago", "{count} days ago") end
+	return i18n.t("time.on_date", "on {date}", { date = fmt.age(ms) })
+end
+
+function fmt.plural(n: number, one: string, many: string?): string
+	return tostring(n) .. " " .. (if n == 1 then one else (many or (one .. "s")))
+end
+
+local home_dir: string? = nil
+-- A path as people type it: the home directory as ~, macOS /private/{tmp,var} aliases unwrapped.
+function fmt.path(p: string): string
+	if home_dir == nil then home_dir = tern.getenv("HOME") or "" end
+	local h = home_dir :: string
+	local out = p
+	for _, alias in {"/tmp", "/var"} do
+		local real = "/private" .. alias
+		if out == real or string.sub(out, 1, #real + 1) == real .. "/" then out = string.sub(out, 9); break end
+	end
+	if h ~= "" and h ~= "/" then
+		if out == h then return "~" end
+		if string.sub(out, 1, #h + 1) == h .. "/" then return "~" .. string.sub(out, #h + 1) end
+	end
+	return out
+end
+
+-- Normalize Tern and index spellings without losing the case of copied names.
+local function slash_path(path: string): (string, boolean)
+	if path == "~" or path:match("^~[/\\]") then
+		local home = tern.getenv("USERPROFILE") or tern.getenv("HOME")
+		if home then path = home .. path:sub(2) end
+	end
+	if path:match("^%a:[/\\]") or path:match("^[/\\][/\\]") then
+		return path:gsub("\\", "/"):gsub("^//%?/[Uu][Nn][Cc]/", "//"):gsub("^//%?/", ""), true
+	end
+	return path, false
+end
+
+function fmt.path_key(path: string): string
+	local value, windows = slash_path(path)
+	return ((if windows then value:lower() else value):gsub("/+$", ""))
+end
+
+-- Root keys end in "/" so sibling names cannot match a folder prefix.
+function fmt.closest_root<T>(cwd: string, roots: {[string]: T}): T?
+	if cwd == "" then return nil end
+	local path: string? = fmt.path_key(cwd) .. "/"
+	while path do
+		local value = roots[path]
+		if value ~= nil then return value end
+		path = path:match("^(.*/)[^/]+/$")
+	end
+	return nil
+end
+
+-- Both the project folder and the followed cwd are absolute. A drive or
+-- UNC share is a root, not a directory that can be crossed using "..".
+local function path_parts(path: string): (string?, {string})
+	local value, windows = slash_path(path)
+	local root = if windows then value:match("^%a:/") or value:match("^//[^/]+/[^/]+") else value:match("^/")
+	local parts: {string} = {}
+	if root then
+		for part in value:sub(#root + 1):gmatch("[^/]+") do
+			if part == ".." then
+				table.remove(parts)
+			elseif part ~= "." then
+				table.insert(parts, part)
+			end
+		end
+	end
+	return if root and windows then root:lower() else root, parts
+end
+
+function fmt.relative_path(path: string, cwd: string): string?
+	local root, target = path_parts(path)
+	local base, from = path_parts(cwd)
+	if not root or root ~= base then return nil end
+	local windows = root ~= "/"
+	local first = 1
+	while first <= #from and first <= #target do
+		local a, b = from[first], target[first]
+		if a ~= b and (not windows or a:lower() ~= b:lower()) then break end
+		first += 1
+	end
+	local sep = if windows then "\\" else "/"
+	local up = #from - first + 1
+	if first > #target then
+		return if up == 0 then "." else string.rep(".." .. sep, up - 1) .. ".."
+	end
+	return string.rep(".." .. sep, up) .. table.concat(target, sep, first)
+end
+
+function fmt.basename(p: string): string
+	local trimmed = string.gsub(p, "[/\\]+$", "")
+	return string.match(trimmed, "([^/\\]+)$") or p
+end
+
+-- Agent display label.
+function fmt.agent_label(agent: string): string
+	if agent == "codex" then return "Codex"
+	elseif agent == "claude" then return "Claude Code"
+	elseif agent == "omp" then return "OMP"
+	elseif agent == "pi" then return "Pi"
+	elseif agent == "opencode" then return "OpenCode"
+	elseif agent == "cursor" then return "Cursor"
+	elseif agent == "agy" then return "Antigravity CLI"
+	elseif agent == "custom" then return i18n.t("agent.custom", "Custom command")
+	elseif agent == "terminal" then return i18n.t("agent.terminal", "Terminal")
+	else return agent end
+end
+
+-- Agent icon name for ui.node icon prop.
+function fmt.agent_icon(agent: string): string
+	if agent == "codex" then return "app-codex"
+	elseif agent == "claude" then return "app-claude"
+	elseif agent == "omp" then return "app-omp"
+	elseif agent == "pi" then return "pi-mark"
+	elseif agent == "opencode" then return "terminal"
+	elseif agent == "agy" then return "sparkle"
+	elseif agent == "cursor" then return "cursor"
+	elseif agent == "custom" then return "terminal"
+	elseif agent == "terminal" then return "terminal"
+	else return "history" end
+end
+
+function fmt.agent_tone(agent: string, style: string?): string?
+	if style == "monochrome" then return nil end
+	local tones = { omp = "accent", claude = "warning", codex = "success", pi = "info", opencode = "user", cursor = "accent", agy = "info", custom = "accent", terminal = "muted" }
+	return (tones :: {[string]: string})[agent]
+end
+
+-- Percent-encode every byte outside [A-Za-z0-9-_.~].
+function fmt.pct(s: string): string
+	return (string.gsub(s, "[^A-Za-z0-9%-_.~]", function(c)
+		return string.format("%%%02X", string.byte(c))
+	end))
+end
+
+-- Percent-decode a string.
+function fmt.unpct(s: string): string
+	return (string.gsub(s, "%%(%x%x)", function(h)
+		return string.char(tonumber(h, 16) :: number)
+	end))
+end
+
+-- Display a concise error without a stack trace.
+function fmt.error(err: string): string
+	-- A host exception can include an entire Luau backtrace. It belongs in
+	-- the log, never in a native picker (which sizes itself to its message).
+	local trace = err:find("[\r\n]%s*stack traceback:")
+	local msg = if trace then err:sub(1, trace - 1) else err
+	msg = string.gsub((string.gsub(msg, "^%s*[Ee]rror:%s*", "")), "%s+$", "")
+	return string.upper(string.sub(msg, 1, 1)) .. string.sub(msg, 2)
+end
+
+-- Removes `prefix` (compared without highlight markers) from the start of a marked snippet.
+local function strip_prefix(s: string, prefix: string): string
+	local plain = string.gsub(s, "[\1\2]", "")
+	local p = string.gsub(prefix, "%s+", " ")
+	if p == "" or #plain <= #p or string.sub(plain, 1, #p) ~= p then return s end
+	local out, seen, i = {}, 0, 1
+	while i <= #s and seen < #p do
+		local ch = string.sub(s, i, i)
+		if ch == "\1" or ch == "\2" then table.insert(out, ch) else seen += 1 end
+		i += 1
+	end
+	local rest = string.gsub(string.sub(s, i), "^[%s%p]*%s", "")
+	-- Keep marker balance: an opened mark that was cut stays open into the rest.
+	local text = table.concat(out) .. rest
+	text = string.gsub(text, "\1\2", "")
+	return if string.match(string.gsub(text, "[\1\2]", ""), "%S") then text else s
+end
+
+-- Parse snippet text (chars \1 … \2 mark highlighted spans) into a list of ui.span nodes.
+-- `title` is dropped from the start of the snippet when the indexed body repeats it.
+function fmt.snippet_spans(s: string, title: string?): { any }
+	local ui = tern.ui
+	s = string.gsub(s, "%s+", " ")
+	if title then s = strip_prefix(s, title) end
+	local parts: { any } = {}
+	local i = 1
+	local n = #s
+	while i <= n do
+		local a = string.find(s, "\1", i, true)
+		if not a then
+			-- No more marks; append the rest as plain muted text.
+			local tail = string.sub(s, i)
+			if tail ~= "" then
+				table.insert(parts, ui.span(tail, "muted"))
+			end
+			break
+		end
+		-- Plain text before the mark.
+		if a > i then
+			table.insert(parts, ui.span(string.sub(s, i, a - 1), "muted"))
+		end
+		local b = string.find(s, "\2", a + 1, true)
+		if not b then
+			-- Unclosed mark; treat rest as highlighted.
+			table.insert(parts, ui.span(string.sub(s, a + 1), "mark"))
+			break
+		end
+		table.insert(parts, ui.span(string.sub(s, a + 1, b - 1), "mark"))
+		i = b + 1
+	end
+	return parts
+end
+
+return fmt

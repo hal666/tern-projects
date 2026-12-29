@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tooling:
+    name: Luau and workflows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install verified check tools
+        env:
+          TOOL_DIR: ${{ runner.temp }}/tern-projects-check-tools
+          LUAU_VERSION: '0.745'
+          LUAU_SHA256: 186e5ddaa2b048ebc7390c11ed1b00c04e7d3beaffed429250329e3575d2ece2
+          ACTIONLINT_VERSION: '1.7.12'
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          set -euo pipefail
+          mkdir -p "$TOOL_DIR"
+          curl --fail --silent --show-error --location --output "$TOOL_DIR/luau.zip" \
+            "https://github.com/luau-lang/luau/releases/download/$LUAU_VERSION/luau-ubuntu.zip"
+          printf '%s  %s\n' "$LUAU_SHA256" "$TOOL_DIR/luau.zip" | sha256sum --check --strict
+          unzip -q "$TOOL_DIR/luau.zip" -d "$TOOL_DIR/luau"
+          chmod +x "$TOOL_DIR/luau/luau-compile" "$TOOL_DIR/luau/luau"
+          curl --fail --silent --show-error --location --output "$TOOL_DIR/actionlint.tar.gz" \
+            "https://github.com/rhysd/actionlint/releases/download/v$ACTIONLINT_VERSION/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          printf '%s  %s\n' "$ACTIONLINT_SHA256" "$TOOL_DIR/actionlint.tar.gz" | sha256sum --check --strict
+          tar -xzf "$TOOL_DIR/actionlint.tar.gz" -C "$TOOL_DIR" actionlint
+          printf '%s\n' "$TOOL_DIR" "$TOOL_DIR/luau" >> "$GITHUB_PATH"
+      - name: Check Luau syntax and strict headers
+        run: python3 scripts/check-luau.py
+      - name: Check localization catalogs and runtime adaptation
+        run: python3 scripts/test_i18n.py
+      - name: Check chat launch authorization
+        run: python3 scripts/test_chat_launch.py
+      - name: Check Recents folder scope
+        run: python3 scripts/test_recents.py
+      - name: Check panel folder follows the terminal
+        run: python3 scripts/test_follow_cwd.py
+      - name: Check Open chats terminal fallback
+        run: luau scripts/test_open_chats.luau
+      - name: Check Open chats unread acknowledgements
+        run: python3 scripts/test_live_agents.py
+      - name: Check tab sidebars and local project imports
+        run: |
+          python3 scripts/test_sidebar.py
+          python3 scripts/test_library.py
+      - name: Check file history, search and launch commands
+        run: |
+          python3 scripts/test_transcripts.py
+          python3 scripts/test_history.py
+          python3 scripts/test_tools.py
+      - name: Validate GitHub Actions workflows
+        run: actionlint
+
+  checks:
+    name: PR checks
+    if: ${{ always() }}
+    needs: [tooling]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every check to pass
+        env:
+          TOOLING_RESULT: ${{ needs.tooling.result }}
+        run: |
+          test "$TOOLING_RESULT" = success

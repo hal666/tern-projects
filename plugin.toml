@@ -1,0 +1,14 @@
+schema = 1
+id = "tern-projects"
+name = "Projects"
+version = "0.2.36"
+description = "Group live chats by folder, pin projects, and search and resume local OMP, Claude Code, Codex and Pi sessions. No build required."
+icon = "folder"
+host = "host.luau"
+window = "window.luau"
+styles = ["styles.css"]
+
+[[blocks]]
+id = "panel"
+title = "Projects"
+icon = "folder"
