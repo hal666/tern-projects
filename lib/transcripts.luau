@@ -342,8 +342,8 @@ function transcripts.parse(agent: string, path: string, raw: string, preview: bo
 			end
 			previousSource, previousRole, previousText = source, role, text
 		end
-		if role == "user" then firstUser = firstUser or oneLine(text, if agent == "codex" then 120 else 80)
-		else lastAssistant = oneLine(text, 300) end
+		if role == "user" then firstUser = firstUser or text
+		else lastAssistant = text end
 		messages += 1
 		table.insert(body, text)
 		size += #text + 1
@@ -436,11 +436,11 @@ function transcripts.parse(agent: string, path: string, raw: string, preview: bo
 		id = id or field(stem, 512)
 	end
 	if not id then return nil end
-	local label = title or generated or sessionTitle or firstUser
+	local label = title or generated or sessionTitle or oneLine(firstUser, if agent == "codex" then 120 else 80)
 	local result: any = {
 		id = id, title = label, cwd = cwd or "", branch = gitBranch, model = model,
 		created_ms = created or 0, updated_ms = updated or 0,
-		messages = messages, last_assistant = lastAssistant,
+		messages = messages, last_assistant = if lastAssistant == "" then "" else oneLine(lastAssistant, 300),
 		body = bookends(label .. "\n" .. table.concat(body, "\n")),
 	}
 	if finish then result.turns, result.omitted = finish() end

@@ -70,7 +70,6 @@
     "saving": "正在保存…",
     "working": "处理中…",
     "loading": "加载中…",
-    "copy": "复制",
     "select": "选择",
     "open": "打开",
     "on": "开启",
@@ -335,7 +334,6 @@
     "resume": {
       "failed": "无法恢复对话",
       "copied": "已复制{what}",
-      "what_command": "命令",
       "what_resume_command": "恢复命令",
       "what_chat_id": "Session ID",
       "what_folder": "文件夹路径",

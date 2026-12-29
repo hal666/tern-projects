@@ -2,11 +2,11 @@
 
 在 [Tern](https://stencil.so/tern) 左侧按文件夹管理 AI 编程会话。置顶常用项目，点击正在运行的会话回到原窗格，或搜索以前的消息，从上次停下的地方继续。
 
-**纯 Luau，安装即用。** 不需要 Rust、Cargo 或独立索引程序。支持简体中文和英文。
+**纯 Luau，安装即用。** Tern 直接读取本地 OMP、Claude Code、Codex 和 Pi 会话，无需 Rust、Cargo 或独立索引程序。界面支持简体中文和英文。
 
 由 [@hal666](https://github.com/hal666) 独立维护。问题和建议请发到 [Issues](https://github.com/hal666/tern-projects/issues)，不接受 Pull Requests。
 
-[下载 ZIP](https://github.com/hal666/tern-projects/archive/refs/heads/main.zip) · [安装](#安装) · [侧栏用法](#侧栏用法) · [快捷键](#快捷键) · [常见问题](#常见问题) · [English](#english)
+[下载 ZIP](https://github.com/hal666/tern-projects/archive/refs/heads/main.zip) · [安装](#安装) · [侧栏用法](#侧栏用法) · [搜索历史](#搜索历史) · [快捷键](#快捷键) · [切换版本与更新](#切换版本与更新) · [常见问题](#常见问题) · [English](#english)
 
 ## 安装
 
@@ -25,7 +25,7 @@ tern plugin install github.com/hal666/tern-projects
 3. 点项目右侧的 **＋** 新建会话，或在项目目录的终端中直接运行 `omp` 等工具。已打开的会话会出现在项目下，无需先发送消息。
 
 > [!IMPORTANT]
-> 已安装其他同名版本？插件 ID 都是 `tern-projects`，不能并排安装。若看到「请安装含索引程序的 Windows 插件包」，请[替换旧版](#切换版本与更新)，不需要安装编译工具。
+> 新旧版本都使用 `tern-projects` 这个插件 ID，不能并排安装。若仍提示缺少索引程序，请[替换旧版](#切换版本与更新)，不必下载 `tern-projects.exe` 或安装编译工具。
 
 ## 侧栏用法
 
@@ -35,9 +35,11 @@ tern plugin install github.com/hal666/tern-projects
 | --- | --- |
 | 点击项目名 | 展开或折叠会话。默认只显示已打开的会话，项目名后的数字是打开数量。 |
 | 点击 **＋** | 在本地项目目录中用 Tern 默认智能体新建会话。优先使用匹配的标签页，没有时新建。 |
-| 点击 **历史** | 在已打开的会话下方显示未打开的历史会话，数字切换为总数。每次可再显示 25 条。 |
+| 点击 **历史** | 项目名后的数字切换为会话总数。已打开的会话仍排在上方，不会在历史中重复出现。历史每次显示 25 条。 |
 | 点击历史按钮右侧的 **图钉** | 置顶整个项目，图钉高亮。可以同时置顶多个项目，**最后置顶的排第一**。再点一次取消，项目回到普通列表。 |
 | 右键或点击 **…** | 打开项目所在文件夹、复制相对或绝对路径，或从侧栏移除项目。 |
+
+**嵌套目录按最具体的路径归类。** 例如，同时添加 `work` 和 `work/api` 后，`work/api/src` 中的历史会话归入 `work/api`。移除 `work/api` 项目后，这些会话会重新归入 `work`，无需重新导入。
 
 置顶顺序会跨标签页保留。比如先置顶 `api`，再置顶 `web`，列表顶部就是 `web`、`api`。想把 `api` 调到第一位，取消置顶后再置顶即可。
 
@@ -49,9 +51,11 @@ tern plugin install github.com/hal666/tern-projects
 
 ### 搜索历史
 
-在侧栏按 `/`，输入标题、报错片段或消息中的关键词。用 **全部项目** 限定项目，在 **搜索选项** 中选择工作树、仓库或全部对话。输入关键词后，可在 **最新** 和 **最相关** 之间切换。
+在侧栏按 `/`。即使还没添加项目，也能搜索本地历史。输入 `连接超时` 或 `Error: [42]` 即可查找原文，方括号等符号无需转义，英文字母不区分大小写。正文命中时，结果会高亮显示匹配片段。
 
-例如，只记得之前讨论过 `connection refused`，不记得用的是哪个工具：先搜索全部对话，再按项目缩小范围。搜索不会把命中的目录自动添加到侧栏。
+- **筛选范围**：点击 **全部项目** 选择一个项目。在 **搜索选项** 中选 **工作树** 只看当前工作树，选 **仓库** 可同时查找同一 Git 仓库的关联工作树。选 **全部对话** 可取消目录限制。
+- **排序**：**最新** 按会话更新时间排列。**最相关** 优先显示标题命中，其次是仅正文命中的会话；每组内仍按更新时间排列。
+- **翻页**：每页最多显示 50 条，底部显示当前范围和匹配总数。搜索不会自动把目录添加到侧栏。
 
 ## 快捷键
 
@@ -90,6 +94,8 @@ tern plugin install github.com/hal666/tern-projects
 
 **项目旁的 ＋ 和全局新建命令有什么区别？** 本地项目的 **＋** 使用 **Tern 设置 → 智能体** 中的默认智能体。全局新建命令使用插件的 **默认工具**，可选择每次询问、指定工具、打开终端或运行自定义命令。
 
+如果项目包含多个文件夹，启动前会列出工具无法同时打开的目录，并将找不到或无法读取的目录标为 **不可用**。确认后才会跳过这些目录。若主目录不可用，请先编辑项目，更换主目录。
+
 在 **视图选项** 中可以打开「已打开、置顶和最近对话」分区。最近对话可按当前目录或全部目录查看。
 
 ### 支持的历史会话
@@ -101,7 +107,13 @@ tern plugin install github.com/hal666/tern-projects
 - Codex：`~/.codex/sessions/` 下的 `rollout-*.jsonl`
 - Pi：`~/.pi/agent/sessions/`
 
-`~` 表示用户主目录。插件分批读取文件，在内存里建立会话列表。搜索匹配标题和可见消息，不搜索思考过程或工具输出。
+`~` 表示用户主目录。搜索和预览只包含可见消息，不包含隐藏的思考过程或工具输出。对于有分支的 OMP 和 Pi 会话，只显示当前分支的消息。
+
+### 历史何时刷新？
+
+打开侧栏时，插件分批读取本地文件。侧栏显示期间，每两分钟自动检查一次，优先读取新文件、最近更新的会话，以及能从窗格识别出会话文件的 OMP 对话。较早的会话会复用内存中的记录。
+
+如果刚从备份恢复了旧会话，或在其他程序中修改了旧文件，在侧栏按 **`Ctrl+R`**。手动刷新会重新检查所有支持的会话文件，不用重启 Tern。
 
 ## 切换版本与更新
 
@@ -127,7 +139,10 @@ tern plugin install github.com/hal666/tern-projects --force
 首次使用时项目列表为空是正常的。先添加文件夹。已有历史会话但没有打开的窗格时，项目旁显示 `0`，点击历史按钮即可查看。
 
 **找不到某条历史会话？**  
-确认工具已将会话写入上述目录，清除搜索范围和项目过滤条件后按 `Ctrl+R`。插件跳过无法读取的文件、符号链接文件和超过 24 MiB 的单个会话文件。较长会话只搜索部分正文，预览最多显示最近 400 条消息、128 KiB。
+确认工具已将会话写入[支持的目录](#支持的历史会话)，清除项目筛选，选择 **全部对话**，再按 `Ctrl+R`。插件跳过无法读取的文件、符号链接文件和超过 24 MiB 的单个会话文件。
+
+**能找到会话，但搜不到其中的一句话？**  
+每条会话最多搜索 256 KiB 的标题和正文。超长会话保留开头和结尾，中间的内容可能搜不到。只读预览最多显示最近 400 条消息、共 128 KiB。查看完整记录请用原工具打开。
 
 **删除项目会删除文件或聊天记录吗？**  
 不会。**删除项目** 只移除项目定义和关联，批量操作也一样。重新添加目录后仍能查找匹配的会话。
@@ -142,7 +157,11 @@ tern plugin install github.com/hal666/tern-projects --force
 1. Install the unzipped folder containing `plugin.toml` via Tern Settings → Plugins → Install. With Git, run `tern plugin install github.com/hal666/tern-projects`. No compiler or separate indexer is needed.
 2. Press `Ctrl+Alt+B` on Windows/Linux or `⌥⌘B` on macOS. Choose **Add folder**. Projects appear only after you add them.
 3. Click **+** to start Tern’s default agent, **History** for closed chats, or the **pin** to keep a project at the top. Multiple pins are supported, newest first.
-4. Click a live chat to focus it. Double-click a history entry to resume, or press `/` in the sidebar to search titles and messages.
+4. Click a live chat to focus it. Double-click a history entry to resume, or press `Space` in the project list for a read-only preview.
+
+**Search:** Press `/` in the sidebar, even if you haven't added a project. Enter a literal phrase such as `Error: [42]`. **Newest** sorts by update time. **Best match** puts title matches before body-only matches. Each page shows up to 50 results. For nested projects, history belongs to the most specific folder.
+
+**Refresh:** While the sidebar is visible, it checks for new and recently updated sessions every two minutes. Press `Ctrl+R` to recheck older files after restoring a backup or editing them elsewhere. Search and preview read local files without uploading messages. Files over 24 MiB are skipped. For long chats, search covers the beginning and end, up to 256 KiB in total.
 
 Older versions use the same plugin ID. Back up local edits before using `--force` to update. The first desktop launch imports local project definitions from the old library without changing the original database or transcripts.
 

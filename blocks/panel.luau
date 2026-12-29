@@ -156,15 +156,21 @@ local function project_chats(s: any): (any, {any})
 	for _, p in s.projects do
 		local key = project_key(p)
 		local history = if s.expanded[key] ~= false then s.history[key] else nil
-		local group = {project = p, opened = {}, history = history, closed = if history then {} else nil}
+		local group = {project = p, opened = {}, history = history}
 		groups[tostring(p.id)] = group
-		if p.sessions and (#s.live > 0 or history) then
-			for _, chat in p.sessions do
-				local pane = sv.open_pane(s.live_index, chat)
-				if pane then
-					matched[pane] = true
-					table.insert(group.opened, chat)
-				elseif group.closed then table.insert(group.closed, chat) end
+		if not p.sessions or #s.live == 0 then
+			if history then group.closed = p.sessions or {} end
+			continue
+		end
+		-- Count every open match, but only keep the visible page of closed chats.
+		if history then group.closed = {} end
+		for _, chat in p.sessions do
+			local pane = sv.open_pane(s.live_index, chat)
+			if pane then
+				matched[pane] = true
+				table.insert(group.opened, chat)
+			elseif history and #group.closed < history then
+				table.insert(group.closed, chat)
 			end
 		end
 	end
@@ -235,7 +241,8 @@ local function rebuild(s: any)
 					for _, pane in group.pending do add(key .. ":live:" .. tostring(pane.pane), "live", pane, key) end
 				end
 				if closed then
-					local label = if #closed > 0 then i18n.t("panel.rows.history_count", "History · {count}", {count = #closed})
+					local count = if p.sessions then #p.sessions - #group.opened else 0
+					local label = if count > 0 then i18n.t("panel.rows.history_count", "History · {count}", {count = count})
 						elseif s.loading or s.indexing then i18n.t("panel.section.loading_chats", "Loading chats…")
 						else i18n.t("panel.rows.no_history", "No closed chats")
 					add(key .. ":history", "note", {label = label}, key)
@@ -243,7 +250,7 @@ local function rebuild(s: any)
 						local chat = closed[i]
 						add(key .. ":" .. chat.uid, "session", chat, key)
 					end
-					if #closed > history then add(key .. ":more", "more", {count = math.min(#closed - history, 25)}, key) end
+					if count > history then add(key .. ":more", "more", {count = math.min(count - history, 25)}, key) end
 				elseif live_ready and opened == 0 and s.expanded[key] then
 					add(key .. ":empty", "note", {label = i18n.t("panel.rows.no_open", "No open chats")}, key)
 				end
@@ -330,7 +337,7 @@ end
 
 cancel_flow = function(s: any)
 	s.flow = (s.flow or 0) + 1
-	s.picker = nil; s.menu = nil; s.confirm = nil; s.pending_plan = nil; s.batch = nil
+	s.picker = nil; s.menu = nil; s.confirm = nil; s.batch = nil
 	end_launch_wait(s)
 	clear_launch_claim(s)
 end
@@ -1344,20 +1351,12 @@ end
 local function launch_route(s: any, plan: any)
 	if not live(s) then return end
 	if type(plan.cwd) ~= "string" or type(plan.command) ~= "string" then s.error = i18n.t("panel.launch.plan_incomplete", "The launch plan was incomplete."); return end
-	s.picker = nil; s.confirm = nil; s.pending_plan = nil
+	s.picker = nil; s.confirm = nil
 	open_chat(s, plan.cwd, plan.command, "new", plan.native_project)
 end
 function builders.launch_confirm_spec(s: any, plan: any, harness: string, api_harness: string, target: any): (string, {any}, {any})
 	local label = if plan.native_project then "Tern" else harness_label(s, harness)
-	-- Launch warnings name each omitted folder; group them instead of repeating sentences.
-	local unsupported, missing, notes = {}, {}, {}
-	for _, w in plan.warnings do
-		local gone, why = string.match(w, "^Additional source folder was not added because it is missing or unreadable: (.-) %((.*)%)$")
-		local omitted = string.match(w, "^Additional source folder was not added: (.+)$")
-		if gone then table.insert(missing, {path = gone, why = why})
-		elseif omitted then table.insert(unsupported, {path = omitted})
-		elseif not string.match(w, " will open the primary folder only%.") then table.insert(notes, w) end
-	end
+	local unsupported = plan.omitted
 	local function folder_row(path: string, icon: string, tag: any?, title: string?): any
 		local kids: {any} = {ui.node("icon", {name = icon, tone = if icon == "warn" then "warning" else nil}), ui.node("text", {text = display_path(path, math.max(18, (s.cols or 44) - 20)), truncate = "start", grow = 1, title = title or path, role = "tern-projects.path"})}
 		if tag then table.insert(kids, tag) end
@@ -1371,18 +1370,15 @@ function builders.launch_confirm_spec(s: any, plan: any, harness: string, api_ha
 	end
 	table.insert(body, ui.el("div", {class = "tp-folders"}, {folder_row(plan.cwd, "folder-open", ui.el("span", {class = "tp-tag", text = i18n.t("editor.primary_tag", "Primary")}))}))
 	local left_out = {}
-	for _, f in unsupported do table.insert(left_out, folder_row(f.path, "slash-circle")) end
-	for _, f in missing do table.insert(left_out, folder_row(f.path, "warn", ui.el("span", {class = "tp-tag warn", text = i18n.t("panel.launch.unavailable_tag", "Unavailable")}), f.why)) end
-	if #left_out > 0 then
-		table.insert(body, c.label(i18n.t("panel.launch.not_included", "Not included")))
-		table.insert(body, ui.el("div", {class = "tp-folders"}, left_out))
+	for _, path in unsupported do table.insert(left_out, folder_row(path, "slash-circle")) end
+	for _, path in plan.missing do
+		local tag = ui.el("span", {class = "tp-tag warn", text = i18n.t("panel.launch.unavailable_tag", "Unavailable")})
+		table.insert(left_out, folder_row(path, "warn", tag, i18n.t("editor.folder_not_found", "Folder not found")))
 	end
-	for _, n in notes do table.insert(body, c.note(n)) end
-	if #unsupported > 0 and #(plan.manual_commands or {}) == 0 and api_harness ~= "custom" and api_harness ~= "terminal" then
+	table.insert(body, c.label(i18n.t("panel.launch.not_included", "Not included")))
+	table.insert(body, ui.el("div", {class = "tp-folders"}, left_out))
+	if #unsupported > 0 and api_harness ~= "custom" and api_harness ~= "terminal" then
 		table.insert(body, c.note(i18n.t("panel.launch.no_add_folder_cmd", "{label} has no command to add folders after the chat starts.", { label = label }), "muted"))
-	end
-	for i, cmd in plan.manual_commands or {} do
-		table.insert(body, ui.el("div", {class = "tp-cmd"}, {ui.node("text", {text = cmd, truncate = "end", grow = 1, role = "tern-projects.command"}), c.button(i18n.t("common.copy", "Copy"), "confirm=copy-manual-" .. tostring(i), {size = "xs"})}))
 	end
 	local target_name = target.label or i18n.t("panel.launch.this_project", "this project")
 	local title = if #unsupported > 0 then i18n.t("panel.launch.confirm_title_single", "Start {label} in {target}'s primary folder only?", { label = label, target = target_name }) else i18n.t("panel.launch.confirm_title_missing", "Start {label} in {target} without unavailable folders?", { label = label, target = target_name })
@@ -1395,18 +1391,17 @@ launch_plan = function(s: any, harness: string, from_default: boolean)
 	begin_launch_wait(s, "launch-plan")
 	if s.picker then s.picker.state = "loading"; s.picker.data.launching = true; s.picker.message = i18n.t("panel.launch.preparing", "Preparing launch…") end
 	local custom = custom_for_harness(s, harness)
-	local api_harness = if harness == "terminal" then "terminal" elseif custom then "custom" else harness
+	local api_harness = if custom then "custom" else harness
 	local custom_command = if custom then custom.command else nil
-	local label = harness_label(s, harness)
 	local payload = {op = "launch-plan", harness = api_harness, project_id = target.project_id, cwd = target.cwd, primary = target.primary, custom_command = custom_command}
 	request(s, payload, function(plan)
 		end_launch_wait(s)
 		if target.native then plan.native_project = target.project_id end
-		if #(plan.warnings or {}) == 0 then launch_route(s, plan); return end
-		s.pending_plan = plan
+		if #plan.omitted == 0 and #plan.missing == 0 then launch_route(s, plan); return end
 		s.picker = nil
 		local title, body, btns = builders.launch_confirm_spec(s, plan, harness, api_harness, target)
-		s.confirm = {kind = "launch", title = title, body = body, buttons = btns, focus = 2, data = plan, launch_meta = {plan = plan, harness = harness, api_harness = api_harness, target = target}}
+		s.confirm = {kind = "launch", title = title, body = body, buttons = btns, focus = 2,
+			plan = plan, harness = harness, api_harness = api_harness, target = target}
 	end, "launch", function(err)
 		end_launch_wait(s)
 		local message = fmt.error(err)
@@ -1414,7 +1409,7 @@ launch_plan = function(s: any, harness: string, from_default: boolean)
 			s.picker = nil
 			s.confirm = {kind = "missing-primary", title = i18n.t("panel.launch.missing_primary_title", "Primary folder is unavailable"), body = {c.note(message), c.note(i18n.t("panel.launch.missing_primary_body", "Edit the project to choose another primary source folder."))},
 				buttons = {{id = "cancel", label = i18n.t("common.cancel", "Cancel")}, {id = "edit-launch-project", label = i18n.t("panel.menu.edit_project", "Edit project…"), variant = "primary"}}, focus = 1, data = target, message = message}
-		elseif from_default and (string.find(err, " CLI is not installed", 1, true) or string.find(err, " is unavailable:", 1, true)) then
+		elseif from_default and string.find(err, " CLI is not installed", 1, true) then
 			-- The default tool is gone: say why and hand over to the picker instead of failing quietly.
 			s.default_unavailable = {kind = "unavailable", harness = harness, message = message}
 			toast(s, "error", i18n.t("panel.launch.prepare_failed", "Couldn't prepare new chat"), message)
@@ -1830,7 +1825,7 @@ local function confirm_action(s: any, id: string)
 		updates.set_auto_install(true)
 		return
 	end
-	if id == "edit-launch-project" then
+	if id == "edit-launch-project" and conf.kind == "missing-primary" then
 		local pid = conf.data.project_id
 		for _, p in s.projects do if tostring(p.id) == pid then open_editor(s, p); return end end
 		request(s, {op = "snapshot", view = "mine", per = 0, recent = 0}, function(data)
@@ -1838,9 +1833,7 @@ local function confirm_action(s: any, id: string)
 		end, "edit-launch")
 		return
 	end
-	if id == "launch-accept" then if s.pending_plan then launch_route(s, s.pending_plan) end; return end
-	local manual = string.match(id, "^copy%-manual%-(%d+)$")
-	if manual then local cmd = (conf.data.manual_commands or {})[tonumber(manual)]; if cmd then copy(s, cmd, i18n.t("panel.resume.what_command", "command")) end; return end
+	if id == "launch-accept" and conf.kind == "launch" then launch_route(s, conf.plan); return end
 	if id == "remove-confirm" and conf.kind == "remove" then
 		apply_batch(s, {op = "projects-remove", projects = tern.json.array({{
 			id = tostring(conf.project.id), created_ms = conf.project.created_ms,
@@ -2252,16 +2245,10 @@ local function list_view(s: any): any
 					props.detail = spans
 					props.role = "tern-projects.result"
 				else
-					local parts: {any} = {}
-					if not child and s.mode ~= "search" then
-						local label = if type(r.project_label) == "string" and r.project_label ~= "" then r.project_label else fmt.basename(r.cwd or "")
-						if label ~= "" then table.insert(parts, ui.span(label, "muted")) end
-					end
-					if child and #(s.rows[row.parent].ref.folders or {}) > 1 then
+					if (not child and s.mode ~= "search") or (child and #s.rows[row.parent].ref.folders > 1) then
 						local folder = fmt.basename(r.cwd or "")
-						if folder ~= "" then table.insert(parts, ui.span(folder, "muted")) end
+						if folder ~= "" then props.detail = {ui.span(folder, "muted")} end
 					end
-					if #parts > 0 then props.detail = parts end
 					props.role = if child then "tern-projects.child" else "tern-projects.chat"
 				end
 				local pane = sv.open_pane(s.live_index, r)
@@ -2291,18 +2278,15 @@ local function list_view(s: any): any
 				end
 			elseif row.kind == "live" and child then
 				local label, tone = sv.status_label(r)
-				local _, icon = sv.row_agent(r)
-				props.icon, props.tone = icon, tone
+				props.icon = sv.row_agent(r)
+				props.tone = tone
 				props.label = if r.title and r.title ~= "" then r.title else i18n.t("panel.bar.new_chat", "New chat")
 				props.title = props.label .. " · " .. fmt.path(r.cwd or "") .. " · " .. label
 				props.role = if r.focused then "tern-projects.child-current" else "tern-projects.child"
 				props.actions = {click = "focus-live=" .. tostring(r.pane), dblclick = "ignore", menu = native_menu(s, key)}
 			elseif row.kind == "live" then
 				local st = sv.live_state(r, os.time())
-				local agent, fallback_icon, fallback_tone = sv.row_agent(r)
-				props.icon = if agent then fmt.agent_icon(agent) else fallback_icon
-				-- Open chat rows stay colorful by harness (or a stable palette) even in monochrome icon mode.
-				props.tone = if agent then fmt.agent_tone(agent, "color") or fallback_tone else fallback_tone
+				props.icon, props.tone = sv.row_agent(r)
 				local name = if type(r.title) == "string" and r.title ~= "" then r.title else fmt.basename(r.cwd or i18n.t("agent.fallback", "Agent"))
 				props.label = if r.unread then {ui.span(name, "strong")} else name
 				local status = ui.span(st.text, st.tone .. " mono")
@@ -2600,9 +2584,8 @@ function builders.refresh_confirm_locale(s: any, conf: any)
 		elseif conf.error_kind == "in_progress" then
 			conf.error = i18n.t("panel.updates.in_progress", "Update check or installation is in progress.")
 		end
-	elseif conf.kind == "launch" and conf.launch_meta then
-		local meta = conf.launch_meta
-		local title, body, btns = builders.launch_confirm_spec(s, meta.plan, meta.harness, meta.api_harness, meta.target)
+	elseif conf.kind == "launch" then
+		local title, body, btns = builders.launch_confirm_spec(s, conf.plan, conf.harness, conf.api_harness, conf.target)
 		conf.title = title; conf.body = body; apply_btns(btns)
 	elseif conf.kind == "missing-primary" then
 		conf.title = i18n.t("panel.launch.missing_primary_title", "Primary folder is unavailable")

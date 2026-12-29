@@ -70,7 +70,6 @@
     "saving": "Saving…",
     "working": "Working…",
     "loading": "Loading…",
-    "copy": "Copy",
     "select": "Select",
     "open": "Open",
     "on": "On",
@@ -335,7 +334,6 @@
     "resume": {
       "failed": "Couldn't resume chat",
       "copied": "Copied {what}",
-      "what_command": "command",
       "what_resume_command": "resume command",
       "what_chat_id": "chat ID",
       "what_folder": "folder",

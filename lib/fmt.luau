@@ -36,10 +36,6 @@ function fmt.ago(ms: number): string
 	return i18n.t("time.on_date", "on {date}", { date = fmt.age(ms) })
 end
 
-function fmt.plural(n: number, one: string, many: string?): string
-	return tostring(n) .. " " .. (if n == 1 then one else (many or (one .. "s")))
-end
-
 local home_dir: string? = nil
 -- A path as people type it: the home directory as ~, macOS /private/{tmp,var} aliases unwrapped.
 function fmt.path(p: string): string
@@ -156,10 +152,12 @@ function fmt.agent_icon(agent: string): string
 	else return "history" end
 end
 
+local AGENT_TONES: {[string]: string} = {
+	omp = "accent", claude = "warning", codex = "success", pi = "info", opencode = "user",
+	cursor = "accent", agy = "info", custom = "accent", terminal = "muted",
+}
 function fmt.agent_tone(agent: string, style: string?): string?
-	if style == "monochrome" then return nil end
-	local tones = { omp = "accent", claude = "warning", codex = "success", pi = "info", opencode = "user", cursor = "accent", agy = "info", custom = "accent", terminal = "muted" }
-	return (tones :: {[string]: string})[agent]
+	return if style == "monochrome" then nil else AGENT_TONES[agent]
 end
 
 -- Percent-encode every byte outside [A-Za-z0-9-_.~].

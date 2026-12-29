@@ -533,7 +533,7 @@ end
 
 -- Show the sidebar (creating panels in every tab when absent), optionally
 -- switching the shown panel's mode, and focus it. Used by window commands.
-local function show(cx: any, mode: string?, cwd: string?): number?
+function M.show(cx: any, mode: string?, cwd: string?): number?
 	if not host_panel_supported(cx) then
 		if host_is_local(cx) then
 			cx:toast("error", i18n.t("sidebar.unavailable_title", "Projects sidebar unavailable"), i18n.t("sidebar.unavailable_body", "This tab cannot show a sidebar."))
@@ -551,7 +551,7 @@ local function show(cx: any, mode: string?, cwd: string?): number?
 	write_open(true)
 	local tab = shown_tab(cx)
 	if tab == nil then return nil end
-	local by_tab, all, infos = collect(cx)
+	local by_tab, _, infos = collect(cx)
 	for _, info in local_tabs(cx) do
 		ensure_panel(cx, info.id, mode or "projects", tab_cwd(cx, info.id, infos), by_tab)
 	end
@@ -581,10 +581,6 @@ local function show(cx: any, mode: string?, cwd: string?): number?
 	return panel
 end
 
-function M.show(cx: any, mode: string?, cwd: string?): number?
-	return show(cx, mode, cwd)
-end
-
 -- Hide the sidebar in every tab and give focus back to the pane it covered.
 function M.hide(cx: any)
 	write_open(false)
@@ -608,16 +604,7 @@ function M.toggle(cx: any, mode: string, cwd: string?)
 			return
 		end
 	end
-	show(cx, mode, cwd)
-end
-
-function M.focus(cx: any): boolean
-	local by_tab = collect(cx)
-	local tab = shown_tab(cx)
-	local panel = if tab ~= nil then by_tab[tab] else nil
-	if panel == nil then return false end
-	cx.layout:focus(panel)
-	return true
+	M.show(cx, mode, cwd)
 end
 
 function M.start()

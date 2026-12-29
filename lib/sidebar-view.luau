@@ -13,7 +13,7 @@ local HARNESS_MAP: {[string]: string} = {
 	["cursor-agent"] = "cursor", cursor = "cursor", agent = "cursor", agy = "agy", ["agy.exe"] = "agy",
 }
 local HARNESS_TONES = { "accent", "warning", "success", "info", "user" }
-function v.row_agent(row: any): (string?, string, string)
+local function agent_id(row: any): string?
 	local cmd = string.lower(tostring(row.command or ""))
 	local base = string.match(cmd, "([^/\\]+)$") or cmd
 	local id = HARNESS_MAP[base]
@@ -23,17 +23,17 @@ function v.row_agent(row: any): (string?, string, string)
 			if string.find(cmd, key, 1, true) then id = key; break end
 		end
 	end
-	-- Vary the color per open chat (stable across refreshes) so the section stays lively
-	-- even when several panes run the same harness.
+	return id
+end
+
+function v.row_agent(row: any): (string, string?)
+	local id = agent_id(row)
+	if id then return fmt.agent_icon(id), fmt.agent_tone(id, "color") end
 	local seed = tostring(row.pane or "") .. tostring(row.title or "") .. tostring(row.cwd or "")
 	local hash = 0
 	for i = 1, #seed do hash = (hash * 31 + string.byte(seed, i)) % 1000003 end
-	local tone = HARNESS_TONES[(hash % #HARNESS_TONES) + 1]
-	if id then return id, fmt.agent_icon(id), tone end
-	return nil, "terminal", tone
+	return "terminal", HARNESS_TONES[(hash % #HARNESS_TONES) + 1]
 end
-
-local LIVE_ICON: {[string]: string} = { working = "activity", waiting_input = "clock", done = "check", failed = "x-circle", idle = "pause", unread = "eye" }
 local LIVE_TONE: {[string]: string} = { working = "accent", waiting_input = "warning", done = "success", failed = "error", idle = "muted", unread = "accent" }
 
 function v.live_active(row: any): boolean
@@ -75,7 +75,7 @@ end
 function v.open_pane(index: any, chat: any): any?
 	if not index or (type(chat.host) == "string" and chat.host ~= "") then return nil end
 	local argv = chat.resume and chat.resume.argv
-	if chat.agent == "omp" and argv and argv[2] == "--resume" and type(argv[3]) == "string" then
+	if chat.agent == "omp" and argv and argv[2] == "--resume" and type(argv[3]) == "string" and next(index.files) then
 		local exact = index.files[fmt.path_key(argv[3])]
 		if exact then return exact end
 	end
@@ -83,7 +83,7 @@ function v.open_pane(index: any, chat: any): any?
 	local key = title_key(chat)
 	local row = key and index.titles[key]
 	if not row then return nil end
-	local agent = v.row_agent(row)
+	local agent = agent_id(row)
 	return if not agent or agent == chat.agent then row else nil
 end
 
@@ -101,11 +101,9 @@ function v.elapsed(seconds: number): string
 	return i18n.t("time.elapsed_hour", "{n}h", { n = math.floor(seconds / 3600) })
 end
 
--- {icon, tone, text, active} for a live agent row.
 function v.live_state(row: any, now: number?): any
 	local at = now or os.time()
 	local state = row.state or "idle"
-	local icon = LIVE_ICON[state] or "activity"
 	local tone = LIVE_TONE[state] or "muted"
 	local text
 	if state == "working" then
@@ -121,7 +119,7 @@ function v.live_state(row: any, now: number?): any
 	else
 		text = i18n.t("state.idle", "Idle")
 	end
-	return {icon = icon, tone = tone, text = text, active = state == "working" or state == "waiting_input"}
+	return {tone = tone, text = text}
 end
 
 return v

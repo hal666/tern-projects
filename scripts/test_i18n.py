@@ -548,6 +548,32 @@ check(s.confirm == rm_ref and rm_ref.focus == 2, "remove confirm identity and fo
 check(rm_ref.title == "删除项目“Demo”？", "remove confirm title localized")
 check(find_button_by_id(rm_ref.buttons, "cancel").label == "取消" and find_button_by_id(rm_ref.buttons, "remove-confirm").label == "删除项目", "remove confirm buttons localized")
 
+-- The launch confirmation must preserve literal folder names across locale changes.
+do
+    s.confirm = nil
+    local request = modules.workspace.request
+    modules.workspace.request = function(_, cb)
+        cb({cwd = "/tmp/app", command = "", omitted = {"/tmp/extra"}, missing = {"/tmp/test (old)"}})
+    end
+    modules.panel.event(s, {ev = "action", id = "main", act = "quick-chat", value = proj_key}, cx)
+    modules.workspace.request = request
+    local launch = s.confirm
+    check(launch and launch.title:find("Demo", 1, true) and launch.title:find("Tern", 1, true), "extra folders require confirmation")
+    local function includes(tree, text)
+        if type(tree) ~= "table" then return false end
+        if tree.props and tree.props.text == text then return true end
+        for _, child in tree.children or tree do if includes(child, text) then return true end end
+        return false
+    end
+    check(includes(launch.body, "/tmp/extra") and includes(launch.body, "/tmp/test (old)") and includes(launch.body, "未包含"),
+        "both omitted and missing folder paths are shown intact")
+    active_locale = "en"
+    modules.panel.view(s, cx)
+    check(s.confirm == launch and includes(launch.body, "Not included") and includes(launch.body, "Unavailable"),
+        "the same launch warnings adapt to a locale switch")
+    modules.panel.event(s, {ev = "action", id = "main", act = "confirm", value = "cancel"}, cx)
+end
+
 -- A language switch must not overwrite a half-written local title.
 active_locale = "en"
 s.confirm = nil

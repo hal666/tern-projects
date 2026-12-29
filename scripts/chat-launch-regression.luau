@@ -32,7 +32,7 @@ local function fixture()
 			if path == "./lib/fmt" or path == "../lib/fmt" then return load("lib/fmt") end
 			if path == "../lib/workspace" then
 				return {request = function(payload, cb)
-					cb({cwd = payload.primary, command = "", warnings = {}})
+					cb({cwd = payload.primary, command = "", omitted = {}, missing = {}})
 				end}
 			end
 			if path == "./lib/follow-cwd" then return {start = function() end, track = function() end, last_pane = function(tab) return f.last[tab] end} end
@@ -69,13 +69,11 @@ local function fixture()
 	load("window")
 	f.state = {cx = cx, alive = true, expanded = {}}
 	f.start = function()
-		f.state.confirm = {kind = "launch", buttons = {}}
-		f.state.pending_plan = {cwd = "/project", command = "codex"}
+		f.state.confirm = {kind = "launch", buttons = {}, plan = {cwd = "/project", command = "codex"}}
 		panel.event(f.state, {ev = "action", act = "confirm", value = "launch-accept"}, cx)
 	end
 	f.start_terminal = function()
-		f.state.confirm = {kind = "launch", buttons = {}}
-		f.state.pending_plan = {cwd = "/project", command = ""}
+		f.state.confirm = {kind = "launch", buttons = {}, plan = {cwd = "/project", command = ""}}
 		panel.event(f.state, {ev = "action", act = "confirm", value = "launch-accept"}, cx)
 	end
 	f.choose = function(placement) fake.kv.set("resume-placement:v1", placement) end

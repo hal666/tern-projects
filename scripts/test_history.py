@@ -95,9 +95,9 @@ local function request(payload)
     drain()
     return assert(result)
 end
-local function scan()
+local function scan(live)
     local finished = false
-    workspace.scan(function(_,err) assert(not err,err); finished=true end, {}, true)
+    workspace.scan(function(_,err) assert(not err,err); finished=true end, live or {}, live == nil)
     drain(); assert(finished)
 end
 local function query(q,scope,project,offset)
@@ -115,11 +115,34 @@ assert(query("", "workspace").total == 2 and query("", "repository").total == 3,
 local hit = query("disk error: [42]")
 assert(hit.total == 1 and hit.sessions[1].uid == "omp:alpha")
 assert(utf8.len(hit.sessions[1].snippet) and hit.sessions[1].snippet:find("\1Disk ERROR: [42]\2",1,true), "valid UTF-8 literal hit highlighted")
+assert(query("中文").sessions[1].snippet:find("\1中文\2", 1, true), "highlight literal non-ASCII text")
 assert(query("Review").sessions[1].uid ~= query("Review", "all",nil,1).sessions[1].uid, "stable pages")
 request({op="chat-rename",uid="omp:alpha",title="Query needle"})
 request({op="chat-update",uid="omp:alpha",pinned=true})
-assert(project().sessions[1].title == "Query needle" and query("needle").total == 1)
+local pinned = project()
+assert(pinned.sessions[1].title == "Query needle" and pinned.sessions[2].uid == "omp:beta" and query("needle").total == 1)
+request({op="chat-rename",uid="omp:gamma",title="Newest"})
+local mixed = request({op="query", q="review", scope="all", offset=0, limit=2, sort="relevance"})
+assert(mixed.total == 3 and mixed.sessions[1].uid == "omp:beta" and mixed.sessions[2].uid == "omp:gamma",
+    "a later title displaces an earlier body match without losing it")
+local tail = query("review", "all", nil, 2)
+assert(tail.total == 3 and tail.sessions[1].pinned and tail.sessions[1].title == "Query needle"
+    and tail.sessions[1].snippet:find("\1Review\2", 1, true), "body paging keeps annotations and highlights")
+local newest = request({op="query", q="review", scope="all", offset=0, limit=1, sort="updated"})
+assert(newest.total == 3 and newest.sessions[1].uid == "omp:gamma" and newest.sessions[1].snippet)
+assert(query("").sessions[1].title == "Newest" and not query("").sessions[1].snippet, "highlights never leak into cached rows")
+assert(#query("review", "all", nil, 3).sessions == 0, "page past last hit is empty")
+local nested = request({op="project-save",name="Src",folders={app.."/src"},cwd=app,icon="folder"}).project
+assert(query("", "all", p.id).total == 1 and query("", "all", nested.id).sessions[1].uid == "omp:alpha",
+    "adding a nested root invalidates membership and excludes it from the parent")
+request({op="projects-remove",projects={nested}})
+assert(project().count == 2, "removing the nested root restores parent membership without a rescan")
 assert(request({op="transcript",uid="omp:alpha"}).turns[2].markdown:find("Disk ERROR",1,true))
+files[session] = "alpha\nmsg\n"
+scan({})
+assert(query("disk error").total == 1, "automatic scans reuse inactive cold sessions")
+scan({{omp_session_file=session:upper():gsub("/", "\\")}})
+assert(query("disk error").total == 0, "automatic scans still refresh active files with a different Windows spelling")
 files[session] = "beta\nmsg\n"
 env.log.error = function() end
 local rejected=false

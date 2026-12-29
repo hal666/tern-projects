@@ -471,6 +471,19 @@ panel.event(plain, {ev = "activate", id = "main.rows", item = sk}, cx)
 check(#opened == 3 and opened[1] == "tern-projects://focus?pane=12" and opened[2] == opened[1] and opened[3] == opened[1] and #launched == 0, "click, Resume and activation all focus the original pane")
 check(not panel.view(plain, cx).dock, "focusing a pane does not open details")
 check(note(plain, pk .. ":history") == "No closed chats", "a live pane leaves no duplicate in history")
+do
+    local app = projects[1]
+    local closed = {}
+    for i = 1, 26 do table.insert(closed, {uid = "closed" .. i, title = "Older " .. i, cwd = "/code/app"}) end
+    table.insert(closed, session)
+    app.sessions, app.count = closed, #closed
+    action(plain, "reload"); flush()
+    check(plain.rows[sk] and note(plain, pk .. ":history") == "History · 26" and plain.rows[pk .. ":closed25"]
+        and not plain.rows[pk .. ":closed26"], "a live match beyond page one stays open and out of the closed count")
+    action(plain, "activate", pk .. ":more")
+    check(plain.rows[pk .. ":closed26"] and not plain.rows[pk .. ":more"], "the last closed chat appears on Show more")
+    app.sessions, app.count = {session}, 1
+end
 action(plain, "history", pk)
 check(plain.rows[sk] and not plain.rows[pk .. ":history"], "hiding history keeps open panes visible")
 action(plain, "live-agents", {agents = {}})

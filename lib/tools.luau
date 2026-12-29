@@ -160,8 +160,7 @@ end
 function tools.plan(payload: any, projects: {any}): any
 	local primary, paths = target(payload, projects)
 	local ok, cwd = pcall(folders.resolve, primary)
-	-- The panel uses these error/warning prefixes to offer Edit, return to
-	-- the tool picker, or show the omitted folders in its localized dialog.
+	-- The panel uses this error to offer Edit instead of launching elsewhere.
 	if not ok then error("Primary source folder is missing or unreadable: " .. primary, 0) end
 	local agent = payload.harness
 	local argv: {string} = {}
@@ -182,7 +181,7 @@ function tools.plan(payload: any, projects: {any}): any
 			table.insert(argv, fresh_config())
 		end
 	end
-	local warnings: {string} = {}
+	local omitted, missing = {}, {}
 	if paths and #paths > 1 then
 		local seen = {[fmt.path_key(cwd)] = true}
 		if primary ~= cwd then seen[fmt.path_key(primary)] = true end
@@ -192,7 +191,7 @@ function tools.plan(payload: any, projects: {any}): any
 			if seen[key] then continue end
 			local available, extra = pcall(folders.resolve, path)
 			if not available then
-				table.insert(warnings, "Additional source folder was not added because it is missing or unreadable: " .. path .. " (" .. i18n.t("editor.folder_not_found", "Folder not found") .. ")")
+				table.insert(missing, path)
 			else
 				local resolved = if path == extra then key else fmt.path_key(extra)
 				if seen[resolved] then seen[key] = true; continue end
@@ -202,14 +201,14 @@ function tools.plan(payload: any, projects: {any}): any
 					table.insert(argv, extra)
 					added = true
 				else
-					table.insert(warnings, "Additional source folder was not added: " .. extra)
+					table.insert(omitted, extra)
 				end
 			end
 			seen[key] = true
 		end
 	end
 	if #argv > 0 then cmd = command(argv) end
-	return {cwd = cwd, command = cmd, argv = argv, warnings = warnings}
+	return {cwd = cwd, command = cmd, argv = argv, omitted = omitted, missing = missing}
 end
 
 return tools

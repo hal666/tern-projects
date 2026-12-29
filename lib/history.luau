@@ -87,13 +87,14 @@ local function scan(live: {any}, force: boolean, checkpoint: Checkpoint): any
 	for _, pane in live do
 		if type(pane.omp_session_file) == "string" then active[fmt.path_key(pane.omp_session_file)] = true end
 	end
+	local has_active = next(active) ~= nil
 	local by_path, by_uid, rows = {}, {}, {}
 	local budget = BODY_BUDGET
 	local function visit(agent: string, path: string)
 		local file = catalog.by_path[path]
 		-- Tern has no stat call. Check new, open and recently written sessions
 		-- automatically; an explicit refresh also revisits cold files.
-		if force or not file or active[fmt.path_key(path)] or file.chat.updated_ms >= catalog.recent_since then
+		if force or not file or file.chat.updated_ms >= catalog.recent_since or (has_active and active[fmt.path_key(path)]) then
 			file = load(agent, path, file, checkpoint)
 		end
 		if not file then return end
