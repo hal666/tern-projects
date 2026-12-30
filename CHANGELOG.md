@@ -6,6 +6,13 @@
 - Group live sessions by local project and keep multiple projects pinned, newest pin first.
 - Search, preview and resume local OMP, Claude Code, Codex and Pi history. Import local project folders from the previous SQLite library without changing it.
 
+## [1.0.4] — 2026-12-30
+
+### Changed
+
+- Clicking an update control no longer highlights the entire settings row. Keyboard navigation highlights only the focused control and skips automatic installation when unavailable.
+- Settings rows use consistent spacing and separators, with more room between Review and Check now.
+
 ## [1.0.3] — 2026-12-30
 
 ### Changed

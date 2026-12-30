@@ -115,7 +115,7 @@
 	.tp-btn.xs.icon { width: 22px; padding: 0; }
 	.tp-btn.off { opacity: 0.4; pointer-events: none; }
 	.tp-btn.flip .sf-icon { transform: scaleX(-1); }
-	/* One focus ring everywhere: a surface-coloured gap, then the accent. */
+	/* Standalone controls use an outer ring; grouped settings keep focus inside. */
 	.kfocus:not(.tp-set) { box-shadow: 0 0 0 2px var(--tp-surface), 0 0 0 4px var(--accent) !important; }
 
 	/* Segmented control ---------------------------------------------------------- */
@@ -386,25 +386,24 @@
 	.tp-dock-a { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 0 24px; }
 
 	/* Settings ------------------------------------------------------------------------ */
-	.tp-settings { display: flex; flex: 1 1 0; flex-direction: column; gap: 6px; min-height: 0; overflow: auto; padding-bottom: 12px; }
-	.tp-sec-t { margin: 12px 8px 0; font: 600 11.5px var(--sans); color: var(--t3); }
-	.tp-sec-t:first-child { margin-top: 2px; }
-	.tp-card { --tp-surface: var(--card); display: flex; flex-direction: column; border-radius: 10px; background: var(--card); box-shadow: 0 0 0 1px var(--l2); }
-	.tp-set { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 0; }
+	.tp-settings { display: flex; flex: 1 1 0; flex-direction: column; gap: 8px; min-height: 0; overflow: auto; padding-bottom: 12px; }
+	.tp-sec-t { margin: 8px 12px 0; font: 600 11.5px var(--sans); color: var(--t3); }
+	.tp-card { display: flex; flex-direction: column; border-radius: 10px; background: var(--card); overflow: hidden; flex: none; }
+	.tp-set { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 12px; border-radius: 0; }
 	.tp-set + .tp-set { box-shadow: inset 0 1px 0 var(--l1); }
-	.tp-set.kfocus + .tp-set { box-shadow: none; }
-	.tp-set.kfocus, .tp-choice:focus-visible {
+	.tp-set-c .tp-seg-btn.on { box-shadow: none; }
+	.tp-set-c .kfocus { box-shadow: inset 0 0 0 1.5px var(--accent) !important; }
+	.tp-choice.kfocus, .tp-choice:focus-visible {
 		outline: none;
-		border-radius: 10px;
 		background: var(--accent-tint);
-		box-shadow: inset 0 0 0 1px var(--accent);
+		box-shadow: inset 3px 0 var(--accent);
 	}
 	.tp-set-l { flex: 1 1 0; min-width: 0; }
 	.tp-set-t { font-weight: 500; color: var(--t1); }
 	.tp-set-d { margin-top: 2px; font-size: 12px; line-height: 1.4; color: var(--t3); }
-	.tp-set-c { flex: none; display: flex; align-items: center; gap: 4px; }
-	.tp-choice { width: 100%; min-height: 42px; gap: 6px; background: transparent; font: 13px var(--sans); }
-	.tp-choice:not(.kfocus):hover { background: var(--l1); border-radius: 10px; }
+	.tp-set-c { flex: none; display: flex; align-items: center; gap: 8px; }
+	.tp-choice { width: 100%; gap: 6px; background: transparent; font: 13px var(--sans); }
+	.tp-choice:not(.kfocus):hover { background: var(--l1); }
 	.tp-choice:active { background: var(--l2); }
 	.tp-choice .tp-set-t, .tp-choice .sf-icon { flex: none; }
 	.tp-choice .sf-icon { color: var(--t3); }

@@ -2005,23 +2005,24 @@ local function nav(s: any, dir: number)
 	if s.mode == "search" and s.sel then action(s, "search-page", if dir > 0 then "next" else "prev") end
 end
 local function settings_key(s: any, k: Key): boolean
-	local name = k.name
-	local idx = table.find(SETTINGS, s.settings_focus) or 0
+	local name, f = k.name, s.settings_focus
+	local idx = table.find(SETTINGS, f) or 0
 	if name == "up" or name == "down" then
 		local step = if name == "up" then -1 else 1
 		idx = if idx == 0 then (if step < 0 then #SETTINGS else 1) else math.clamp(idx + step, 1, #SETTINGS)
-		if SETTINGS[idx] == "update-install" and s.update_snapshot.status ~= "available" then idx += step end
+		local snapshot = s.update_snapshot
+		if SETTINGS[idx] == "update-install" and snapshot.status ~= "available" then idx += step end
+		if SETTINGS[idx] == "update-auto-install" and not snapshot.automatic and not snapshot.auto_install then idx += step end
 		s.settings_focus = SETTINGS[idx]
-		return true
+	elseif (f == "update-auto" or f == "update-auto-install") and (name == "left" or name == "right") then
+		action(s, f, if name == "left" then "on" else "off")
+	elseif (name == "enter" or name == "space") and idx > 0 then
+		action(s, f, nil)
+	else
+		return false
 	end
-	local f = s.settings_focus
-	if f == "update-auto" and (name == "left" or name == "right") then action(s, "update-auto", if name == "left" then "on" else "off"); return true end
-	if f == "update-auto-install" and (name == "left" or name == "right") then action(s, "update-auto-install", if name == "left" then "on" else "off"); return true end
-	if (name == "enter" or name == "space") and idx > 0 then
-		action(s, SETTINGS[idx], nil)
-		return true
-	end
-	return false
+	s.settings_keyboard = true
+	return true
 end
 local function menu_key(s: any, k: Key): boolean
 	local m = s.menu
@@ -2247,16 +2248,15 @@ local function pager(s: any): any?
 		c.icon_button("chev-r", "page=next", i18n.t("common.next_page", "Next page"), {variant = "ghost", size = "xs", disabled = s.page + 1 >= pages}),
 	})
 end
-local function setting_row(key: string, focused: boolean, label: string, desc: string?, ...: any): any
+local function setting_row(key: string, label: string, desc: string?, ...: any): any
 	local text = {ui.el("div", {class = "tp-set-t", text = label})}
 	if desc then table.insert(text, ui.el("div", {class = "tp-set-d", text = desc})) end
-	return ui.el("div", {key = key, class = "tp-set" .. (if focused then " kfocus" else "")}, {
+	return ui.el("div", {key = key, class = "tp-set"}, {
 		ui.el("div", {class = "tp-set-l"}, text),
 		ui.el("div", {class = "tp-set-c"}, {...}),
 	})
 end
-local function updates_view(s: any): any
-	local snapshot, f = s.update_snapshot, s.settings_focus
+local function updates_view(snapshot: any, f: string?): any
 	local status, busy = snapshot.status, update_busy(snapshot)
 	local version = snapshot.current_version
 	local check = i18n.t("panel.updates.check_now", "Check now")
@@ -2280,7 +2280,7 @@ local function updates_view(s: any): any
 		end
 		primary = c.button(check, "update-check", {size = "sm", disabled = busy, focused = f == "update-check"})
 	end
-	local rows = {setting_row("update-status", f == "update-check" or f == "update-install", label, checked, primary, refresh)}
+	local rows = {setting_row("update-status", label, checked, primary, refresh)}
 	if snapshot.message and (status == "error" or status == "available") then
 		table.insert(rows, c.banner("update-message", "error", "warn", snapshot.message))
 	end
@@ -2290,19 +2290,19 @@ local function updates_view(s: any): any
 		local active = if enabled then "on" else "off"
 		local control = if disabled then c.button(options[if enabled then 1 else 2].label, nil, {size = "sm", disabled = true})
 			else c.seg(options, active, key, {size = "sm", focused = if f == key then active else nil})
-		table.insert(rows, setting_row(key, f == key, title, desc, control))
+		table.insert(rows, setting_row(key, title, desc, control))
 	end
 	toggle("update-auto", i18n.t("panel.updates.automatic_checks", "Automatic checks"), i18n.t("panel.updates.automatic_checks_desc", "At startup and every 15 min."), snapshot.automatic, busy)
 	-- Turning off a previous opt-in must remain possible even while checks are paused.
 	toggle("update-auto-install", i18n.t("panel.updates.automatic_install", "Auto-install"),
 		if snapshot.automatic then nil else i18n.t("panel.updates.requires_auto_checks", "Requires automatic checks."),
 		snapshot.auto_install, not snapshot.auto_install and (busy or not snapshot.automatic))
-	table.insert(rows, setting_row("update-copy", f == "update-copy", i18n.t("panel.updates.terminal_update", "Terminal update"), nil,
+	table.insert(rows, setting_row("update-copy", i18n.t("panel.updates.terminal_update", "Terminal update"), nil,
 		c.button(i18n.t("panel.updates.copy_command", "Copy command"), "update-copy", {size = "sm", icon = "copy", focused = f == "update-copy", title = snapshot.command})))
 	return ui.el("div", {key = "updates", class = "tp-card"}, rows)
 end
 local function settings_view(s: any): any
-	local f = s.settings_focus
+	local f = if s.settings_keyboard then s.settings_focus else nil
 	local default = s.settings.default_harness
 	local harness = if type(default) == "string" then harness_label(s, default) else i18n.t("panel.harness.auto", "Auto")
 	local function choice(id: string, label: string, value: string, hint: string?): any
@@ -2326,7 +2326,7 @@ local function settings_view(s: any): any
 	}
 	if not s.update_snapshot.local_build then
 		table.insert(sections, ui.el("div", {class = "tp-sec-t", text = i18n.t("panel.settings.sec_updates", "Plugin updates")}))
-		table.insert(sections, updates_view(s))
+		table.insert(sections, updates_view(s.update_snapshot, f))
 	end
 	return ui.el("div", {key = "settings", class = "tp-settings"}, sections)
 end
@@ -2982,6 +2982,8 @@ local panel: BlockDef<any> = {
 				if row and navigable(row) then s.sel = key; if name == "activate" then activate(s, key) end end
 			end
 		elseif name == "action" then
+			-- Keep the navigation position after a click, but reserve the focus cue for keys.
+			s.settings_keyboard = nil
 			local act, value = ev.act or "", ev.value
 			if act == "cancel-launch" or act == "new-chat-launcher" or act == "open-chats" then action(s, act, value)
 			elseif string.sub(act, 1, 5) == "open=" then
