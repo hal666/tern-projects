@@ -6,6 +6,12 @@
 - Group live sessions by local project and keep multiple projects pinned, newest pin first.
 - Search, preview and resume local OMP, Claude Code, Codex and Pi history. Import local project folders from the previous SQLite library without changing it.
 
+## [1.0.2] — 2026-12-30
+
+### Fixed
+
+- On Windows, updating from Settings no longer locks the plugin folder during replacement. If an older version reports `os error 32`, run `tern plugin install github.com/hal666/tern-projects --force` once from outside the installed plugin folder.
+
 ## [1.0.1] — 2026-12-30
 
 ### Changed

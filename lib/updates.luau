@@ -399,9 +399,10 @@ local function start_install(target: string, is_auto: boolean)
 		finish_install(target, failure, is_auto)
 	end
 	local ok, spawn_error = pcall(function()
+		-- Windows cannot rename the old package if it is the installer's working directory.
 		tern.process.run(
 			{ installer_executable(), "plugin", "install", SOURCE, "--force" },
-			{ timeout_ms = INSTALL_SECONDS * 1000 }, function(result: any)
+			{ cwd = tern.plugin.data, timeout_ms = INSTALL_SECONDS * 1000 }, function(result: any)
 			if finished then return end
 			if result.timed_out then finish(msg("updates.install_timed_out")); return end
 			if result.status ~= 0 then

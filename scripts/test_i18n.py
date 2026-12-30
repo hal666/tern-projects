@@ -692,6 +692,28 @@ local u3 = load_updates()
 u3.start()
 check(u3.get().status == "error" and u3.get().message == "Legacy error text", "legacy string failure remains compatible")
 
+-- Windows cannot move the existing package aside while it is the installer's cwd.
+local saved_process = tern.process
+local remote = 'schema = 1\nid = "tern-projects"\nversion = "1.0.2"\n'
+local installs = 0
+tern.fetch = function(_, _, cb) cb({status = 200, body = remote}) end
+tern.process = {run = function(_, options, cb)
+    installs += 1
+    local cwd = options.cwd or tern.plugin.dir
+    if cwd == tern.plugin.dir then
+        cb({status = 1, stderr = "Sharing violation (os error 32)"})
+        return
+    end
+    tern.fs.read = function() return remote end
+    cb({status = 0})
+end}
+u3.check()
+check(u3.get().status == "available" and installs == 0, "checking after failure still requires approval")
+u3.install("1.0.2")
+local installed = u3.get()
+check(installed.status == "updated" and installed.current_version == "1.0.2", "Windows can replace the installed package after approval")
+tern.process = saved_process
+
 tern.kv = saved_kv_api
 tern.fs = saved_fs
 tern.fetch = saved_fetch
