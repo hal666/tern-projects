@@ -6,6 +6,14 @@
 - Group live sessions by local project and keep multiple projects pinned, newest pin first.
 - Search, preview and resume local OMP, Claude Code, Codex and Pi history. Import local project folders from the previous SQLite library without changing it.
 
+## [1.0.1] — 2026-12-30
+
+### Changed
+- The Projects sidebar now shows Tern’s background. High contrast keeps the panel opaque.
+- Working chats have a vivid green icon that pulses as a highlight sweeps across it. Reduce Motion keeps the icon still.
+- Open chats appear under their projects instead of in separate Open chats and Recents lists. The Open chats shortcut and optional Pinned section remain available.
+- Selected rows now leave space at the right edge of the sidebar.
+
 ---
 
 The entries below document [the original project](https://github.com/thegeneralist01/tern-projects) through v0.2.36. They describe earlier releases, not the features of the current Luau plugin.
