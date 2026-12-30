@@ -70,32 +70,10 @@ local function display_path(path: string, budget: number): string
 	return "…/" .. rest
 end
 
--- Recents scope: a plugin-level memory of the choice (a reopened panel has no saved state)
--- and the key of the list a snapshot would show, so stale rows never appear under a new scope.
--- v1 and the saved `recent_filter` field held the old automatic All default, so they are not read.
-local RECENTS_KEY = "recents-filter:v2"
-local function recent_key(s: any): string
-	return if s.recent_filter == "folder" then "folder:" .. s.ctx_cwd else "all"
-end
-local function stored_filter(): string?
-	local ok, value = pcall(tern.kv.get, RECENTS_KEY)
-	if ok and (value == "all" or value == "folder") then return value end
-	return nil
-end
-local function remember_filter(filter: string) pcall(tern.kv.set, RECENTS_KEY, filter) end
 local COLLAPSED_KEY = "collapsed-sections:v1"
-local function stored_collapsed(): {[string]: boolean}
+local function pins_collapsed(): boolean
 	local ok, value = pcall(tern.kv.get, COLLAPSED_KEY)
-	local out: {[string]: boolean} = {}
-	if ok and type(value) == "table" then
-		for _, key in {"h:live", "h:pinned", "h:recent"} do
-			if value[key] == true then out[key] = true end
-		end
-	end
-	return out
-end
-local function remember_collapsed(collapsed: {[string]: boolean})
-	pcall(tern.kv.set, COLLAPSED_KEY, collapsed)
+	return ok and type(value) == "table" and value["h:pinned"] == true
 end
 
 -- Sidebar order only: keep the library order for unpinned rows and folder matching.
@@ -128,11 +106,6 @@ function project_pins.set(s: any, projects: {any}, pinned: boolean): boolean
 	end)
 	if not ok then toast(s, "error", i18n.t("panel.mutate.change_failed", "Couldn't complete the change"), fmt.error(tostring(err))) end
 	return ok
-end
-
-local function reveal_recents(s: any)
-	local idx = table.find(s.order, "h:recent")
-	if idx then s.page = math.floor((idx - 1) / PAGE) end
 end
 
 -- Rows -----------------------------------------------------------------------------------
@@ -256,29 +229,10 @@ local function rebuild(s: any)
 				end
 			end
 		end
-		if s.activity then
-			local collapsed = s.collapsed
-			local open = s.live or {}
-			add("h:live", "header", {label = i18n.t("panel.section.open_chats", "Open chats"), value = tostring(#open), collapsed = collapsed["h:live"] == true})
-			if not collapsed["h:live"] then
-				if #open == 0 then add("live:none", "note", {label = i18n.t("panel.section.no_open_chats", "No open chats in this window")})
-				else for _, row in open do add("live:" .. tostring(row.pane), "live", row) end end
-			end
-			if #s.pinned > 0 then
-				add("h:pinned", "header", {label = i18n.t("panel.section.pinned", "Pinned"), value = tostring(#s.pinned), collapsed = collapsed["h:pinned"] == true})
-				if not collapsed["h:pinned"] then
-					for _, chat in s.pinned do add("pin:" .. chat.uid, "session", chat) end
-				end
-			end
-			add("h:recent", "header", {label = i18n.t("panel.section.recents", "Recents"), filter = s.recent_filter, collapsed = collapsed["h:recent"] == true})
-			if not collapsed["h:recent"] then
-				local key = recent_key(s)
-				if s.recent_scope ~= key then
-					add("recent:wait", "note", {label = if s.recent_error == key then i18n.t("panel.section.recent_error", "Couldn't load chats") else i18n.t("panel.section.loading_chats", "Loading chats…")})
-				elseif s.loaded and #s.recent == 0 then
-					add("recent:none", "note", {label = if s.recent_filter == "folder" then i18n.t("panel.section.no_chats_in_folder", "No chats in this folder yet") else i18n.t("panel.section.no_chats_yet", "No chats yet")})
-				end
-				for _, chat in s.recent do add("recent:" .. chat.uid, "session", chat) end
+		if s.show_pinned and #s.pinned > 0 then
+			add("h:pinned", "header", {label = i18n.t("panel.section.pinned", "Pinned"), value = tostring(#s.pinned)})
+			if not s.pins_collapsed then
+				for _, chat in s.pinned do add("pin:" .. chat.uid, "session", chat) end
 			end
 		end
 	elseif s.mode == "search" then
@@ -439,14 +393,9 @@ reload = function(s: any)
 	local gen = s.gen
 	local function accept(data: any, err: string?)
 		if not live(s) or s.gen ~= gen then return end
-		local key = recent_key(s)
 		s.loading = false
 		if err then
 			s.error = err; s.error_reload = true
-			if s.mode == "projects" and s.recent_pending == key then
-				s.recent, s.recent_scope = {}, nil
-				s.recent_error = key; s.recent_pending = nil; rebuild(s)
-			end
 		else
 			s.error = nil; s.loaded = true
 			if s.mode == "search" then s.results = data.sessions or {}; s.total = data.total or 0
@@ -455,10 +404,6 @@ reload = function(s: any)
 				project_pins.sync(s)
 				s.local_projects = nil
 				s.has_membership = s.full_snapshot
-				-- Only this scope's answer may replace its rows; a stale or mismatched reply is dropped.
-				if s.mode == "projects" and s.recent_pending == key then
-					s.recent = data.recent or {}; s.recent_scope = key; s.recent_error = nil; s.recent_pending = nil
-				end
 			end
 			rebuild(s)
 			if s.search_edge and s.mode == "search" then
@@ -472,7 +417,7 @@ reload = function(s: any)
 	end
 	s.loading = true
 	if s.mode == "search" then
-		workspace.request({op = "snapshot", view = "mine", per = 0, recent = 0}, function(data, err)
+		workspace.request({op = "snapshot", view = "mine", per = 0}, function(data, err)
 			if not live(s) or s.gen ~= gen or err or not data then return end
 			s.settings = data.settings or s.settings
 			s.project_list = data.projects or {}
@@ -488,31 +433,15 @@ reload = function(s: any)
 			return live(s) and s.gen == gen
 		end)
 	else
-		local key = recent_key(s)
-		if s.recent_scope ~= key then
-			-- Never show the previous scope's chats under the new scope while its snapshot runs; dropping the
-			-- cached scope keeps the rows "loading" until this scope's own answer lands.
-			s.recent, s.recent_error, s.recent_scope = {}, nil, nil
-			rebuild(s)
-		end
-		s.recent_pending = if s.mode == "projects" then key else nil
-		-- An open pane can predate any fixed “most recent” cutoff. Fetch the
-		-- complete membership only when we need to match panes or show history.
+		-- An open pane may match even the oldest session in a project.
 		s.full_snapshot = s.mode == "projects" and (#s.live > 0 or next(s.history) ~= nil)
-		local payload: any = {op = "snapshot", view = "mine", per = if s.full_snapshot then -1 else 0, recent = if s.activity then 15 else 0}
-		if s.activity and s.recent_filter == "folder" then payload.recent_cwd = s.ctx_cwd end
-		workspace.request(payload, accept)
+		workspace.request({op = "snapshot", view = "mine", per = if s.full_snapshot then -1 else 0,
+			include_pinned = s.mode == "projects" and s.show_pinned}, accept)
 	end
 end
 local function trim_text(text: any): string
 	local out = string.gsub(tostring(text or ""), "^%s+", "")
 	return string.gsub(out, "%s+$", "")
-end
-local function has_active_live(s: any): boolean
-	for _, row in s.live or {} do
-		if sv.live_active(row) then return true end
-	end
-	return false
 end
 local open_new_chat_picker: (any, boolean, string?) -> ()
 local function index_chats(s: any, force: boolean?)
@@ -557,17 +486,11 @@ local function refresh(s: any, automatic: boolean?)
 	reload(s)
 	index_chats(s, not automatic)
 end
--- Open dialogs, menus and the Recents page stay; only lists scoped to the folder reload.
+-- Only a folder-scoped search needs new results when the terminal changes folder.
 local function follow_cwd(s: any, cwd: any): boolean
 	if type(cwd) ~= "string" or cwd == "" or cwd == s.ctx_cwd then return false end
 	s.ctx_cwd = cwd
-	if s.mode == "projects" and s.activity and s.recent_filter == "folder" then
-		-- The old folder's chats leave the list: drop their selection (which would move the page to a
-		-- neighbor) and their row menu (whose actions would find no row).
-		if s.sel and string.sub(s.sel, 1, 7) == "recent:" then s.sel = nil end
-		if s.menu and s.menu.target and string.sub(s.menu.target, 1, 7) == "recent:" then s.menu = nil end
-		reload(s)
-	elseif s.mode == "search" and s.scope ~= "all" and not s.search_cwd then s.offset = 0; s.page = 0; reload(s) end
+	if s.mode == "search" and s.scope ~= "all" and not s.search_cwd then s.offset = 0; s.page = 0; reload(s) end
 	return true
 end
 local PLACEMENT_KEYS = {
@@ -1109,7 +1032,7 @@ local function project_items(projects: any, current: string?): {any}
 	return out
 end
 local function load_projects(s: any, p: any)
-	request(s, {op = "snapshot", view = "mine", per = 0, recent = 0}, function(data)
+	request(s, {op = "snapshot", view = "mine", per = 0}, function(data)
 		if s.picker ~= p then return end
 		s.project_list = data.projects or {}
 		local items = builders.filter_prefix()
@@ -1500,7 +1423,7 @@ local MENU_META: {[string]: any} = {
 	["mode=settings"] = {key = "panel.nav.settings", label = "Settings", icon = "gear"},
 	["live-focus"] = {key = "panel.menu.live_focus", label = "Focus agent", icon = "activity"},
 	["live-copy-cwd"] = {key = "panel.menu.live_copy_cwd", label = "Copy folder", icon = "copy"},
-	activity = {key = "panel.menu.activity", label = "Open, pinned and recent chats", icon = "activity"},
+	["show-pinned"] = {key = "panel.menu.show_pinned", label = "Show pinned chats", icon = "pin"},
 }
 local function native_menu(s: any, key: string): {any}
 	local out: {any} = {}
@@ -1528,9 +1451,7 @@ local function open_menu(s: any, key: string?)
 		if s.mode == "search" then
 			ids = {"scope=workspace", "scope=repository", "scope=all", "-", "filter", "filter-project=all", "-", "sort=updated", "sort=relevance"}
 		else
-			ids = {"remove-projects", "refresh"}
-		table.insert(ids, "activity")
-			table.insert(ids, "mode=settings")
+			ids = {"remove-projects", "refresh", "show-pinned", "mode=settings"}
 		end
 		s.menu = {ids = ids, selected = ids[1], mode = s.mode, title = if s.mode == "search" then i18n.t("panel.menu.search_options_title", "Search options") else i18n.t("panel.menu.panel_options", "View options")}
 		return
@@ -1828,7 +1749,7 @@ local function confirm_action(s: any, id: string)
 	if id == "edit-launch-project" and conf.kind == "missing-primary" then
 		local pid = conf.data.project_id
 		for _, p in s.projects do if tostring(p.id) == pid then open_editor(s, p); return end end
-		request(s, {op = "snapshot", view = "mine", per = 0, recent = 0}, function(data)
+		request(s, {op = "snapshot", view = "mine", per = 0}, function(data)
 			for _, p in data.projects or {} do if tostring(p.id) == pid then open_editor(s, p); return end end
 		end, "edit-launch")
 		return
@@ -1913,14 +1834,11 @@ local function row_action(s: any, act: string, key: string)
 end
 action = function(s: any, act: string, value: string?)
 	if act == "dismiss-error" then s.error = nil; return end
-	if act == "toggle-section" then
-		local key = fmt.unpct(value or "")
-		if s.rows[key] and s.rows[key].kind == "header" then
-			s.collapsed[key] = not s.collapsed[key]
-			remember_collapsed(s.collapsed)
-			rebuild(s)
-			s.cx:render()
-		end
+	if act == "toggle-pinned" then
+		s.pins_collapsed = not s.pins_collapsed
+		pcall(tern.kv.set, COLLAPSED_KEY, {["h:pinned"] = s.pins_collapsed})
+		rebuild(s)
+		s.cx:render()
 		return
 	end
 	if act == "preview-close" then close_preview(s); return end
@@ -2001,19 +1919,11 @@ action = function(s: any, act: string, value: string?)
 	if s.busy then return end
 	if act == "editor" then local a, v = string.match(fmt.unpct(value or ""), "^([^=]+)=(.*)$"); editor_intent(s, a or fmt.unpct(value or ""), v); return end
 	if act == "mode" then change_mode(s, value or "projects")
-	elseif act == "recent" then
-		local filter = if value == "folder" then "folder" else "all"
-		if filter == s.recent_filter then return end
-		s.recent_filter = filter
-		remember_filter(filter)
-		reload(s)
-		-- The toggle lives in the Recents header: follow it instead of jumping to the list top.
-		reveal_recents(s)
-	elseif act == "activity" then
-		s.activity = not s.activity
+	elseif act == "show-pinned" then
+		s.show_pinned = not s.show_pinned
 		s.page = 0
 		rebuild(s)
-		if s.activity then reload(s) end
+		if s.show_pinned then reload(s) end
 	elseif act == "create" and s.mode == "projects" then choose_project_folder(s)
 	elseif act == "create" then open_editor(s, nil)
 	elseif act == "quick-chat" then new_chat(s, fmt.unpct(value or ""), false, true)
@@ -2191,13 +2101,6 @@ local function search_bar(s: any): {any}
 		ui.el("div", {key = "search-controls", class = "tp-bar"}, controls),
 	}
 end
--- Recents scope: This folder (default; chats started where Search's Worktree scope looks) or All chats.
-local function recent_filter_seg(s: any): any
-	return c.seg({
-		{id = "folder", label = i18n.t("panel.bar.this_folder", "This folder"), title = i18n.t("panel.bar.this_folder_title", "Recent chats started in {path}", { path = fmt.path(s.ctx_cwd) })},
-		{id = "all", label = i18n.t("panel.bar.all", "All"), title = i18n.t("panel.bar.all_title", "Recent chats from every folder")},
-	}, s.recent_filter, "recent", {size = "sm", key = "recent-filter"})
-end
 local function list_view(s: any): any
 	local items = {}
 	local rendered: {[string]: boolean} = {}
@@ -2220,17 +2123,7 @@ local function list_view(s: any): any
 				table.insert(items, c.empty(card_key, cref.icon, cref.title, cref.body, buttons))
 			end
 		elseif row.kind == "header" then
-			local extra
-			if key == "h:recent" then extra = recent_filter_seg(s)
-			elseif key == "h:live" then
-				local shortcut = if tern.runtime.os == "macos" then "⌥⌘O" else "Ctrl+Alt+O"
-				extra = ui.node("button", {
-					key = "open-chats", icon = "activity", size = "sm", variant = "quiet",
-					title = i18n.t("panel.bar.open_chats_title", "Open chats ({shortcut})", { shortcut = shortcut }),
-					actions = {click = "open-chats"},
-				})
-			end
-			table.insert(items, c.header(key, r.label, r.value, extra, {collapsed = r.collapsed == true, act = "toggle-section=" .. fmt.pct(key)}))
+			table.insert(items, c.header(key, r.label, r.value, s.pins_collapsed, "toggle-pinned"))
 		else
 			local props: any = {key = key}
 			local children
@@ -2276,36 +2169,13 @@ local function list_view(s: any): any
 						c.icon_button("more", "actions=" .. encoded, i18n.t("panel.dock.more_actions_title", "More actions (⇧F10)"), {key = "more", size = "xs", variant = "ghost"}),
 					})}
 				end
-			elseif row.kind == "live" and child then
+			elseif row.kind == "live" then
 				local label, tone = sv.status_label(r)
 				props.icon = sv.row_agent(r)
 				props.tone = tone
 				props.label = if r.title and r.title ~= "" then r.title else i18n.t("panel.bar.new_chat", "New chat")
 				props.title = props.label .. " · " .. fmt.path(r.cwd or "") .. " · " .. label
 				props.role = if r.focused then "tern-projects.child-current" else "tern-projects.child"
-				props.actions = {click = "focus-live=" .. tostring(r.pane), dblclick = "ignore", menu = native_menu(s, key)}
-			elseif row.kind == "live" then
-				local st = sv.live_state(r, os.time())
-				props.icon, props.tone = sv.row_agent(r)
-				local name = if type(r.title) == "string" and r.title ~= "" then r.title else fmt.basename(r.cwd or i18n.t("agent.fallback", "Agent"))
-				props.label = if r.unread then {ui.span(name, "strong")} else name
-				local status = ui.span(st.text, st.tone .. " mono")
-				if r.state == "working" then status.fx = "shimmer" end
-				props.value = {status}
-				local parts: {any} = {}
-				local where = fmt.basename(r.cwd or "")
-				if where ~= "" then table.insert(parts, ui.span(where, "strong")) end
-				if type(r.model) == "string" and r.model ~= "" then
-					if #parts > 0 then table.insert(parts, ui.span(" · ", "dim")) end
-					table.insert(parts, ui.span(r.model, "muted"))
-				end
-				if r.focused then
-					if #parts > 0 then table.insert(parts, ui.span(" · ", "dim")) end
-					table.insert(parts, ui.span(i18n.t("state.current", "current"), "accent"))
-				end
-				if #parts > 0 then props.detail = parts end
-				props.title = (r.title or "") .. " · " .. fmt.path(r.cwd or "") .. " · " .. st.text .. (if r.focused then " · " .. i18n.t("state.current_title", "Current") else "")
-				props.role = if r.focused then "tern-projects.live-current" else "tern-projects.live"
 				props.actions = {click = "focus-live=" .. tostring(r.pane), dblclick = "ignore", menu = native_menu(s, key)}
 			elseif row.kind == "project" then
 				local open = s.expanded[key] == true
@@ -2639,7 +2509,7 @@ local function menu_view(s: any): any
 		else
 			local meta = MENU_META[id]
 			local label = i18n.t(meta.key, meta.label)
-			local checked = id == "scope=" .. s.scope or id == "sort=" .. s.sort or (id == "activity" and s.activity)
+			local checked = id == "scope=" .. s.scope or id == "sort=" .. s.sort or (id == "show-pinned" and s.show_pinned)
 			local icon = if checked then "check" else meta.icon
 			table.insert(kids, ui.node("item", {key = id, label = label, icon = icon, tone = meta.tone, hint = meta.hint, role = if meta.tone == "error" then "tern-projects.menu-danger" else "tern-projects.menu-item", actions = {click = "menu=" .. id}}))
 		end
@@ -2730,7 +2600,9 @@ local function shared_view(s: any): any
 	return {
 		mode = s.mode, query = s.query.text, query_all = s.query_all == true,
 		scope = s.scope, sort = s.sort, project_id = s.project_id, project_label = s.project_label,
-		search_cwd = s.search_cwd, expanded = s.expanded, sel = s.sel, activity = s.activity == true,
+		search_cwd = s.search_cwd, expanded = s.expanded, sel = s.sel,
+		-- Keep the previous view option's persisted visibility for pinned chats.
+		activity = s.show_pinned,
 	}
 end
 
@@ -2752,7 +2624,7 @@ local function init_shared(s: any, state: any)
 	if type(state.project_id) == "string" then s.project_id = state.project_id; s.project_label = state.project_label end
 	if type(state.search_cwd) == "string" then s.search_cwd = state.search_cwd end
 	if type(state.expanded) == "table" then s.expanded = state.expanded end
-	s.activity = state.activity == true
+	s.show_pinned = state.activity == true
 	if type(state.sel) == "string" then s.sel = state.sel end
 end
 
@@ -2782,8 +2654,8 @@ local function apply_shared(s: any, state: any): boolean
 	end
 	local scwd = if type(state.search_cwd) == "string" then state.search_cwd else nil
 	if scwd ~= s.search_cwd then s.search_cwd = scwd; reload_needed, rebuild_needed = true, true end
-	if (state.activity == true) ~= (s.activity == true) then
-		s.activity = state.activity == true
+	if (state.activity == true) ~= s.show_pinned then
+		s.show_pinned = state.activity == true
 		rebuild_needed, reload_needed = true, true
 	end
 	if type(state.expanded) == "table" and tern.json.encode(state.expanded) ~= tern.json.encode(s.expanded) then
@@ -2802,15 +2674,10 @@ end
 local panel: BlockDef<any> = {
 	font = "sans",
 	init = function(cx, args, saved)
-		-- A reopened pane keeps the folder it was retargeted to, and the last Recents scope.
 		local carried_cwd = if type(saved) == "table" and type(saved.ctx_cwd) == "string" then saved.ctx_cwd else nil
-		local function initial_filter(): string
-			if type(saved) == "table" and (saved.recents == "all" or saved.recents == "folder") then return saved.recents end
-			return stored_filter() or "folder"
-		end
 		local s: any = {
 			cx = cx, locale = i18n.locale(), mode = args and args[1] or "projects", ctx_cwd = carried_cwd or (args and args[2] or ""),
-			recent_filter = initial_filter(), projects = {}, project_pins = {}, pinned = {}, recent = {}, expanded = {}, history = {}, collapsed = stored_collapsed(),
+			projects = {}, project_pins = {}, pinned = {}, expanded = {}, history = {}, show_pinned = false, pins_collapsed = pins_collapsed(),
 			settings = {icon_style = "color"}, query = tf.new(""), query_all = false, scope = "all", sort = "updated",
 			results = {}, total = 0, offset = 0, page = 0, rows = {}, order = {}, gen = 0, tokens = {}, alive = true,
 			busy = false, indexing = false, loaded = false, launch_pending = false, launch_slow = false, launch_wait_seq = 0,
@@ -2864,7 +2731,6 @@ local panel: BlockDef<any> = {
 			end)
 		end
 		tick()
-		-- Elapsed times in the Open chats section tick once a second while an agent runs.
 		local function live_tick()
 			tern.timer(1000, function()
 				if not live(s) then return end
@@ -2876,7 +2742,6 @@ local panel: BlockDef<any> = {
 				if s.shared_active then
 					if s.revision ~= workspace.revision() then reload(s) end
 					index_new_chats(s)
-					if s.activity and has_active_live(s) then s.cx:render() end
 				end
 				live_tick()
 			end)
@@ -2897,7 +2762,7 @@ local panel: BlockDef<any> = {
 	end,
 	save = function(s)
 		remember_shared(s)
-		return {mode = s.mode, query = s.query.text, scope = s.scope, sort = s.sort, recents = s.recent_filter, ctx_cwd = s.ctx_cwd}
+		return {mode = s.mode, query = s.query.text, scope = s.scope, sort = s.sort, ctx_cwd = s.ctx_cwd}
 	end,
 	-- Width-dependent layout (row previews, icon-only controls) must follow pane resizes.
 	-- The window uses the live grid to size the sidebar until the user drags it.

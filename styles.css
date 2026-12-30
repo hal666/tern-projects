@@ -1,6 +1,6 @@
 /* tern-projects panel. Sans for interface text, mono only for paths and commands.
    Plain px scale with the terminal font (regions are zoomed by font / 13).
-   Radii: 6 controls and rows, 8 segmented tracks, 10 cards, 4 tags. */
+   Radii: 6 controls, 8 segmented tracks, 10 cards, 4 sidebar rows and tags. */
 /* Fill only the Projects cover, not the terminal grids in adjacent panes. */
 .tv-cover:has(> .sf-main[data-surface="plugin.tern-projects.panel"]) { inset: 0 !important; }
 [data-surface="plugin.tern-projects.panel"] {
@@ -179,10 +179,11 @@
 	[data-role="tern-projects.rows"] {
 		.sf-item {
 			min-height: var(--tp-row);
-			/* Keep text clear of Tern's overlay scrollbar without shrinking the row highlight. */
-			padding: 0 var(--tp-list-end) 0 8px;
+			/* Inset the highlight while keeping row actions aligned with the toolbar. */
+			margin-right: calc(var(--tp-list-end) - 8px);
+			padding: 0 8px;
 			gap: 8px;
-			border-radius: 6px;
+			border-radius: 4px;
 			font-size: 13px;
 		}
 		.sf-item.sel { background: var(--fill-2); }
@@ -223,7 +224,7 @@
 		.sf-item[data-role="tern-projects.more"] {
 			margin-left: 12px;
 			padding-left: 14px;
-			border-radius: 0 6px 6px 0;
+			border-radius: 0 4px 4px 0;
 			box-shadow: inset 1px 0 0 var(--l3);
 		}
 		.sf-item[data-role="tern-projects.more"] .sf-item-label { color: var(--t2); font-size: 12.5px; }
@@ -244,8 +245,7 @@
 		.sf-item[data-role|="tern-projects.result"],
 		.sf-item[data-role|="tern-projects.chat"],
 		.sf-item[data-role="tern-projects.child"],
-		.sf-item[data-role="tern-projects.child-current"],
-		.sf-item[data-role^="tern-projects.live"] {
+		.sf-item[data-role="tern-projects.child-current"] {
 			display: grid;
 			grid-template-columns: auto minmax(0, 1fr) auto;
 			column-gap: 8px;
@@ -270,28 +270,12 @@
 			}
 			&[data-role$="-current"]:hover { background: rgb(from var(--accent) r g b / 30%); }
 		}
-		.sf-item[data-role^="tern-projects.live"] .sf-item-label { font-weight: 500; }
 		.sf-item[data-role|="tern-projects.result"] .sf-t-mark {
 			color: var(--t1);
 			background: light-dark(rgb(from var(--warn) r g b / 22%), rgb(from var(--warn) r g b / 34%));
 			border-radius: 3px;
 			padding: 0 1px;
 		}
-		.sf-item[data-role^="tern-projects.live"] { border-radius: 0 6px 6px 0; box-shadow: inset 2px 0 0 var(--tc, var(--accent)); }
-		.sf-item[data-role^="tern-projects.live"]:hover { background: rgb(from var(--tc, var(--accent)) r g b / 8%); }
-		.sf-item[data-role^="tern-projects.live"] .sf-item-detail .sf-t-strong { color: var(--t2); font-weight: 600; }
-		.sf-item[data-role="tern-projects.live-current"] {
-			background: light-dark(rgb(from var(--tc, var(--accent)) r g b / 12%), rgb(from var(--tc, var(--accent)) r g b / 18%));
-			box-shadow: inset 3px 0 0 var(--tc, var(--accent));
-		}
-		.sf-item[data-role="tern-projects.live-current"]:hover {
-			background: light-dark(rgb(from var(--tc, var(--accent)) r g b / 16%), rgb(from var(--tc, var(--accent)) r g b / 24%));
-		}
-		.sf-item[data-role="tern-projects.live-current"] .sf-item-label { font-weight: 600; }
-		.sf-item[data-role^="tern-projects.live"][data-tone="warning"] { box-shadow: inset 2px 0 0 var(--warn); }
-		.sf-item[data-role^="tern-projects.live"][data-tone="error"] { box-shadow: inset 2px 0 0 var(--bad); }
-		.sf-item[data-role^="tern-projects.live"][data-tone="success"] { box-shadow: inset 2px 0 0 var(--ok); }
-		.sf-item[data-role^="tern-projects.live"] .sf-item-value { font-weight: 500; }
 	}
 	/* Section headings live in the list so they scroll with their rows. */
 	.tp-sec-h {
@@ -308,9 +292,6 @@
 	.tp-sec-h:first-child { margin-top: 0; padding-top: 2px; box-shadow: none; }
 	.tp-sec-l { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	.tp-sec-count { color: var(--t3); font-weight: 500; font-variant-numeric: tabular-nums; }
-	.tp-sec-h .tp-seg { flex: none; background: var(--fill-2); }
-	.tp-sec-h .tp-seg.sm .tp-seg-btn { padding: 0 7px; font-size: 11.5px; }
-	.tp-sec-h .tp-seg-btn.on { color: var(--accent-ink); background: var(--card); box-shadow: inset 0 0 0 1px var(--l2); }
 	.tp-sec-btn {
 		display: inline-flex;
 		align-items: center;

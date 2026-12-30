@@ -90,31 +90,21 @@ function c.seg(items: {SegItem}, active: string?, prefix: string, opts: {size: s
 	return ui.el("div", {key = o.key, class = cls, attrs = {role = "tablist"}}, kids)
 end
 
--- Section headings remain in the scroll flow, without disabled-item opacity.
--- opts.act makes the label a collapsible toggle with a chevron reflecting opts.collapsed.
-function c.header(key: string, label: string, value: string?, button: any?, opts: {collapsed: boolean?, act: string?}?): any
-	local o = opts or {}
-	local kids: {any} = {}
-	if o.act then
-		table.insert(kids, ui.el("button", {
+-- Keep the collapsible heading in the scroll flow, without disabled-item opacity.
+function c.header(key: string, label: string, value: string, collapsed: boolean, act: string): any
+	return ui.el("div", {key = key, class = "tp-sec-h", attrs = {role = "heading", ["aria-level"] = "2"}}, {
+		ui.el("button", {
 			key = key .. ":toggle",
 			class = "tp-sec-btn",
-			title = if o.collapsed then i18n.t("common.show_section", "Show {label}", { label = label }) else i18n.t("common.hide_section", "Hide {label}", { label = label }),
-			attrs = {["aria-expanded"] = if o.collapsed then "false" else "true"},
-			actions = {click = o.act},
+			title = if collapsed then i18n.t("common.show_section", "Show {label}", { label = label }) else i18n.t("common.hide_section", "Hide {label}", { label = label }),
+			attrs = {["aria-expanded"] = if collapsed then "false" else "true"},
+			actions = {click = act},
 		}, {
-			ui.node("icon", {name = if o.collapsed then "chev-r" else "chev"}),
+			ui.node("icon", {name = if collapsed then "chev-r" else "chev"}),
 			ui.el("span", {class = "tp-sec-l", text = label}),
-		}))
-	else
-		table.insert(kids, ui.el("span", {class = "tp-sec-l", text = label}))
-	end
-	if value then table.insert(kids, ui.el("span", {class = "tp-sec-count", text = value})) end
-	if button then
-		table.insert(kids, c.grow())
-		table.insert(kids, button)
-	end
-	return ui.el("div", {key = key, class = "tp-sec-h", attrs = {role = "heading", ["aria-level"] = "2"}}, kids)
+		}),
+		ui.el("span", {class = "tp-sec-count", text = value}),
+	})
 end
 
 -- A centered empty state with optional buttons.

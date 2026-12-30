@@ -247,7 +247,7 @@ check(modules.i18n.plural("panel.bar.chat_count", 1, "{count} chat", "{count} ch
 check(modules.i18n.plural("panel.bar.chat_count", 3, "{count} chat", "{count} chats") == "3 chats", "fallback pluralizes")
 check(modules.fmt.age(os.time() * 1000 - 5000) == "now", "fmt.age fallback now")
 check(modules.fmt.ago(os.time() * 1000 - 120000) == "2 minutes ago", "fmt.ago fallback minutes")
-check(modules["sidebar-view"].live_state({state = "working", since = os.time() - 5}, os.time()).text == "Working 5s", "sidebar-view fallback working")
+check(modules["sidebar-view"].status_label({state = "working"}) == "Working", "sidebar-view fallback working")
 
 -- 2. Active tern.i18n with zh-Hans
 tern.i18n = fake_i18n
@@ -255,7 +255,7 @@ active_locale = "zh-Hans"
 check(modules.i18n.locale() == "zh-Hans", "active locale is zh-Hans")
 check(modules.fmt.age(os.time() * 1000 - 5000) == "刚刚", "fmt.age zh-Hans now")
 check(modules.fmt.ago(os.time() * 1000 - 120000) == "2 分钟前", "fmt.ago zh-Hans minutes")
-check(modules["sidebar-view"].live_state({state = "working", since = os.time() - 5}, os.time()).text == "运行中 5秒", "sidebar-view zh-Hans working")
+check(modules["sidebar-view"].status_label({state = "working"}) == "运行中", "sidebar-view zh-Hans working")
 
 -- 3. window.luau re-registers localized command titles on locale event
 active_locale = "en"
@@ -271,26 +271,23 @@ local widget = widgets.projects.render({program = "shell"})
 check(widgets.projects.name == "工作区" and widget.text == "工作区" and widget.title == "显示或隐藏工作区侧边栏", "the widget picker, button and tooltip switch to Chinese together")
 check(registered_commands.search.title == "工作区：搜索", "window updates search command title to zh-Hans")
 
--- 4. panel.luau rebuilds cached headers automatically when locale changes before view()
+-- 4. panel.luau rebuilds cached rows automatically when locale changes before view()
 local opened_urls = {}
 local cx = {pane = 1, render = function() end, frame = function() end, toast = function() end, open = function(_, url) table.insert(opened_urls, url) end, copy = function() end}
 active_locale = "en"
 local s = modules.panel.init(cx, {"projects", "/tmp"}, nil)
 check(not s.rows["h:live"] and not s.rows["h:recent"], "the project list is not duplicated by chat feeds at startup")
-modules.panel.event(s, {ev = "action", id = "main", act = "activity"}, cx)
-check(s.rows["h:live"].ref.label == "Open chats", "panel starts in English")
-check(s.rows["h:recent"].ref.label == "Recents", "panel recents header in English")
+check(s.rows["card:first"].ref.title == "No projects yet", "panel starts in English")
 check(modules.panel.title(s) == "Projects", "panel title in English")
 
 active_locale = "zh-Hans"
 modules.panel.view(s, cx)
-check(s.rows["h:live"].ref.label == "已打开对话", "panel rebuilds live header to zh-Hans")
-check(s.rows["h:recent"].ref.label == "最近对话", "panel rebuilds recents header to zh-Hans")
+check(s.rows["card:first"].ref.title == "暂无项目", "panel rebuilds the empty state in zh-Hans")
 check(modules.panel.title(s) == "工作区", "panel title switches to zh-Hans")
 
 active_locale = "en"
 modules.panel.view(s, cx)
-check(s.rows["h:live"].ref.label == "Open chats", "panel switches live header back to English")
+check(s.rows["card:first"].ref.title == "No projects yet", "panel switches the empty state back to English")
 check(modules.panel.title(s) == "Projects", "panel title switches back to English")
 
 -- 5. Native right-click menus (actions.menu) use localized labels and preserve action IDs
@@ -338,7 +335,7 @@ local function check_structured_menu(menu, label)
 end
 
 local function check_english_menus(v, prefix, proj_key)
-    local live_node = find_item(v.main, "live:7")
+    local live_node = find_item(v.main, proj_key .. ":live:7")
     check(live_node ~= nil, prefix .. " live row rendered")
     local live_menu = live_node.props.actions.menu
     check_structured_menu(live_menu, prefix .. " live")
@@ -363,6 +360,7 @@ local function check_english_menus(v, prefix, proj_key)
     check(rm ~= nil and rm.label == "Remove project" and rm.danger == true, prefix .. " project remove label and danger flag")
 end
 
+modules.panel.event(s, {ev = "action", id = "main", act = "show-pinned"}, cx)
 s.live = {{pane = 7, title = "Live agent", cwd = "/tmp/app", state = "idle", focused = true}}
 s.live_index = modules["sidebar-view"].index_live(s.live)
 s.pinned = {{uid = "s1", agent = "codex", title = "Pinned chat", cwd = "/tmp/app", updated_ms = 1000, pinned = true}}
@@ -384,7 +382,7 @@ check_english_menus(view_en, "en", proj_key)
 
 active_locale = "zh-Hans"
 local view_zh = modules.panel.view(s, cx)
-local live_zh = find_item(view_zh.main, "live:7").props.actions.menu
+local live_zh = find_item(view_zh.main, proj_key .. ":live:7").props.actions.menu
 check_structured_menu(live_zh, "zh-Hans live")
 check(find_menu_entry(live_zh, "live-focus").label == "聚焦智能体", "zh-Hans live-focus label")
 check(find_menu_entry(live_zh, "live-copy-cwd").label == "复制文件夹路径", "zh-Hans live-copy-cwd label")
@@ -410,7 +408,7 @@ check_english_menus(view_fb, "fallback", proj_key)
 tern.i18n = fake_i18n
 
 -- Right-click action dispatch still maps live-focus to the clicked row's pane
-modules.panel.event(s, {ev = "action", id = "main.rows.live:7", act = "live-focus"}, cx)
+modules.panel.event(s, {ev = "action", id = "main.rows." .. proj_key .. ":live:7", act = "live-focus"}, cx)
 check(opened_urls[#opened_urls] == "tern-projects://focus?pane=7", "live-focus right-click action opens focused pane")
 
 -- 6. Real lib/sidebar.luau imports ./i18n and localizes remote-host and unavailable toasts

@@ -6,13 +6,10 @@ local v = {}
 
 -- ── Live agents ──────────────────────────────────────────────────────────────
 
--- Harness identity and a colorful icon/tone for an open chat row. Falls back to a
--- stable palette color keyed by the pane when the command is not a known harness.
 local HARNESS_MAP: {[string]: string} = {
 	omp = "omp", claude = "claude", codex = "codex", pi = "pi", opencode = "opencode",
 	["cursor-agent"] = "cursor", cursor = "cursor", agent = "cursor", agy = "agy", ["agy.exe"] = "agy",
 }
-local HARNESS_TONES = { "accent", "warning", "success", "info", "user" }
 local function agent_id(row: any): string?
 	local cmd = string.lower(tostring(row.command or ""))
 	local base = string.match(cmd, "([^/\\]+)$") or cmd
@@ -26,15 +23,10 @@ local function agent_id(row: any): string?
 	return id
 end
 
-function v.row_agent(row: any): (string, string?)
+function v.row_agent(row: any): string
 	local id = agent_id(row)
-	if id then return fmt.agent_icon(id), fmt.agent_tone(id, "color") end
-	local seed = tostring(row.pane or "") .. tostring(row.title or "") .. tostring(row.cwd or "")
-	local hash = 0
-	for i = 1, #seed do hash = (hash * 31 + string.byte(seed, i)) % 1000003 end
-	return "terminal", HARNESS_TONES[(hash % #HARNESS_TONES) + 1]
+	return if id then fmt.agent_icon(id) else "terminal"
 end
-local LIVE_TONE: {[string]: string} = { working = "accent", waiting_input = "warning", done = "success", failed = "error", idle = "muted", unread = "accent" }
 
 function v.live_active(row: any): boolean
 	return row.state == "working" or row.state == "waiting_input"
@@ -90,36 +82,11 @@ end
 function v.status_label(row: any): (string, string)
 	if row.state == "working" then return i18n.t("state.working", "Working"), "success" end
 	if row.state == "waiting_input" then return i18n.t("state.waiting_input", "Needs you"), "warning" end
+	if row.state == "unread" then return i18n.t("state.unread", "Unread"), "accent" end
+	if row.state == "failed" then return i18n.t("state.failed", "Failed"), "error" end
+	if row.state == "done" then return i18n.t("state.done", "Done"), "accent" end
 	if row.focused then return i18n.t("state.current_title", "Current"), "accent" end
 	return i18n.t("state.open", "Open"), "accent"
-end
-
--- Elapsed time as 12s, 3m, 1h.
-function v.elapsed(seconds: number): string
-	if seconds < 60 then return i18n.t("time.elapsed_sec", "{n}s", { n = math.max(0, math.floor(seconds)) }) end
-	if seconds < 3600 then return i18n.t("time.elapsed_min", "{n}m", { n = math.floor(seconds / 60) }) end
-	return i18n.t("time.elapsed_hour", "{n}h", { n = math.floor(seconds / 3600) })
-end
-
-function v.live_state(row: any, now: number?): any
-	local at = now or os.time()
-	local state = row.state or "idle"
-	local tone = LIVE_TONE[state] or "muted"
-	local text
-	if state == "working" then
-		text = i18n.t("state.working", "Working") .. " " .. v.elapsed(at - (row.since or at))
-	elseif state == "waiting_input" then
-		text = i18n.t("state.waiting_input", "Needs you") .. " " .. v.elapsed(at - (row.since or at))
-	elseif state == "done" then
-		text = i18n.t("state.done", "Done")
-	elseif state == "failed" then
-		text = i18n.t("state.failed", "Failed")
-	elseif state == "unread" then
-		text = i18n.t("state.unread", "Unread")
-	else
-		text = i18n.t("state.idle", "Idle")
-	end
-	return {tone = tone, text = text}
 end
 
 return v

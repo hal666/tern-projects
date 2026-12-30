@@ -81,7 +81,7 @@ local function scoped(cwd: string?, scope: string): ((string) -> boolean)?
 end
 
 local function snapshot(payload: any, data: any, checkpoint: () -> ()): any
-	local projects, by_id, pinned, recent = {}, {}, {}, {}
+	local projects, by_id, pinned = {}, {}, {}
 	local members = if payload.per ~= 0 and #data.projects > 0 then membership(data.projects) else nil
 	for _, project in data.projects do
 		local row = {id = project.id, name = project.name, icon = project.icon, created_ms = project.created_ms,
@@ -89,21 +89,18 @@ local function snapshot(payload: any, data: any, checkpoint: () -> ()): any
 		table.insert(projects, row)
 		by_id[row.id] = row
 	end
-	if members or payload.recent > 0 then
-		local show_recent = if payload.recent > 0 then scoped(payload.recent_cwd, "workspace") else nil
+	if members or payload.include_pinned then
 		-- Catalog order is already newest first. Keep that order in both
 		-- partitions instead of sorting every project's sessions again.
 		local pins: {[string]: {any}} = {}
 		for _, chat in history.current().rows do
 			checkpoint()
 			local state = data.chats[chat.uid]
-			local is_pin = payload.recent > 0 and state and state.pinned
-			local is_recent = #recent < payload.recent and (not show_recent or show_recent(chat.cwd))
+			local is_pin = payload.include_pinned and state and state.pinned
 			local group = members and members(chat.cwd)
-			if not is_pin and not is_recent and (not group or not next(group)) then continue end
+			if not is_pin and (not group or not next(group)) then continue end
 			local item = annotated(chat, state)
 			if is_pin then table.insert(pinned, item) end
-			if is_recent then table.insert(recent, item) end
 			if group then
 				for id in group do
 					if item.pinned then
@@ -124,7 +121,7 @@ local function snapshot(payload: any, data: any, checkpoint: () -> ()): any
 			project.count = #project.sessions
 		end
 	end
-	return {projects = projects, pinned = pinned, recent = recent, settings = data.settings}
+	return {projects = projects, pinned = pinned, settings = data.settings}
 end
 
 local function snippet(text: string, start: number, stop: number): string

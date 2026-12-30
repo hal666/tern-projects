@@ -104,7 +104,7 @@ local function query(q,scope,project,offset)
     return request({op="query", q=q, scope=scope or "all", cwd=app, project_id=project, offset=offset or 0, limit=1,sort="relevance"})
 end
 local function project()
-    return request({op="snapshot",per=-1,recent=0}).projects[1]
+    return request({op="snapshot",per=-1}).projects[1]
 end
 local p = request({op="project-save",name="App",folders={app},cwd=app,icon="folder"}).project
 scan()
@@ -120,6 +120,9 @@ assert(query("Review").sessions[1].uid ~= query("Review", "all",nil,1).sessions[
 request({op="chat-rename",uid="omp:alpha",title="Query needle"})
 request({op="chat-update",uid="omp:alpha",pinned=true})
 local pinned = project()
+local pins_only = request({op="snapshot",per=0,include_pinned=true})
+assert(#pins_only.pinned == 1 and pins_only.pinned[1].title == "Query needle" and #pins_only.projects[1].sessions == 0,
+    "the optional pins section works without loading project history")
 assert(pinned.sessions[1].title == "Query needle" and pinned.sessions[2].uid == "omp:beta" and query("needle").total == 1)
 request({op="chat-rename",uid="omp:gamma",title="Newest"})
 local mixed = request({op="query", q="review", scope="all", offset=0, limit=2, sort="relevance"})

@@ -21,7 +21,7 @@ python3 scripts/test_tools.py                          # Directory and command h
 python3 scripts/check-luau.py                          # Requires luau-compile 0.745
 python3 scripts/test_i18n.py                           # Requires Luau CLI 0.745; catalog parity + locale adaptation
 python3 scripts/test_chat_launch.py                    # Requires Luau CLI 0.745
-python3 scripts/test_recents.py                        # Requires Luau CLI 0.745; Recents scope and indexed chat unread actions
+python3 scripts/test_recents.py                        # Requires Luau CLI 0.745; project rows, pinned chats and panel actions
 python3 scripts/test_live_agents.py                    # Requires Luau CLI 0.745; unread marks and tab acknowledgements
 python3 scripts/test_follow_cwd.py                   # Requires Luau CLI 0.745; panel folder follows the tab's terminal, no window
 luau scripts/test_open_chats.luau                    # Requires Luau CLI 0.745; Open chats terminal fallback, no window
@@ -44,9 +44,9 @@ tern plugin reload                                   # Reload plugin in running 
 | `host.luau` | Host process: start update checks, register the panel, manage shared state. |
 | `window.luau` | Window process: shortcuts, native settings, toggles, and the `tern-projects://launch`, `follow`, `live` and `focus` routes. |
 | `lib/sidebar.luau` | Window-only: omnipresent sidebar — keeps the Projects panel pinned left in the shown tab, open state and width, Projects toggle. |
-| `lib/sidebar-view.luau` | Live status, elapsed time, file/title matching. |
+| `lib/sidebar-view.luau` | Live status, harness icons and file/title matching. |
 | `lib/live-agents.luau` | Window-only: publishes Tern agent state (working, needs input, unseen done/failed) to Projects panels. |
-| `blocks/panel.luau`, `styles.css` | Sidebar projects, project pins, recent chats, search, preview and settings. |
+| `blocks/panel.luau`, `styles.css` | Sidebar projects, project pins, pinned chats, search, preview and settings. |
 | `lib/library.luau`, `lib/import-projects.luau` | Host KV project state and desktop read-only import of legacy local projects. |
 | `lib/workspace.luau`, `lib/history.luau`, `lib/transcripts.luau` | Local projections, time-sliced file discovery, JSONL parsing, search and preview. |
 | `lib/folders.luau`, `lib/tools.luau` | Local directory picker operations, tool discovery and launch plans. |

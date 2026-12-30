@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the Projects Recents This folder/All scope without a model or network."""
+"""Exercise Projects rows, view options and chat actions without a model or network."""
 import argparse
 from pathlib import Path
 import shutil
@@ -37,8 +37,7 @@ tern = {
     timer = function(_, _) return {cancel = function() end} end,
     kv = {get = function(key) return kv[key] end, set = function(key, value) kv[key] = value end},
 }
-local global_recent = {{uid = "all-1", title = "All one"}, {uid = "all-2", title = "All two"}}
-local scoped_recent = {{uid = "repo-1", title = "Repo one"}}
+local pinned = {}
 local projects, snapshot_error, mutation_error = {}, nil, nil
 local snapshot_settings, ignored = {}, {}
 local calls, pending = {}, {}
@@ -63,7 +62,7 @@ local function answer(job)
     if p.op == "snapshot" then
         if snapshot_error then job.cb(nil, snapshot_error); return end
         assert(p.view == "mine", "sidebar must never request folder discovery")
-        job.cb({projects = projects, settings = snapshot_settings, ignored_sources = ignored, pinned = {}, recent = if p.recent == 0 then {} elseif p.recent_cwd then table.clone(scoped_recent) else table.clone(global_recent)}, nil)
+        job.cb({projects = projects, settings = snapshot_settings, ignored_sources = ignored, pinned = if p.include_pinned then pinned else {}}, nil)
     elseif p.op == "projects-remove" then
         if mutation_error then job.cb(nil, mutation_error); return end
         for _, target in p.projects do
@@ -74,8 +73,10 @@ local function answer(job)
         job.cb({ok = true}, nil)
     elseif p.op == "chat-update" then
         if mutation_error then job.cb(nil, mutation_error); return end
-        for _, chat in global_recent do
-            if chat.uid == p.uid and p.unread ~= nil then chat.unread = p.unread end
+        for _, project in projects do
+            for _, chat in project.sessions do
+                if chat.uid == p.uid and p.unread ~= nil then chat.unread = p.unread end
+            end
         end
         job.cb({ok = true}, nil)
     elseif p.op == "harnesses" then
@@ -109,35 +110,33 @@ local cx = {pane = 1, render = function() renders += 1 end, frame = function() e
 local function action(s, act, value)
     panel.event(s, {ev = "action", act = act, value = value}, cx)
 end
-local function last_snapshot()
-    for i = #calls, 1, -1 do if calls[i].op == "snapshot" then return calls[i] end end
-end
-local function uids(list)
-    local out = {}
-    for _, chat in list do table.insert(out, chat.uid) end
-    return table.concat(out, ",")
-end
-local function shows(s, uid) return s.rows["recent:" .. uid] ~= nil end
 local function note(s, key) return s.rows[key] and s.rows[key].ref.label end
 local function start(saved)
-    local state = panel.init(cx, {"projects", "/tmp/recents/repo"}, saved)
-    if not state.activity then action(state, "activity") end
-    return state
+    return panel.init(cx, {"projects", "/tmp/recents/repo"}, saved)
 end
--- A new panel waits for its first snapshot instead of showing the previous scope.
-local s = start(nil)
-check(s.recent_filter == "folder", "Recents defaults to This folder")
-check(#s.recent == 0 and note(s, "recent:wait") == "Loading chats…", "a new panel shows a loading state")
-flush()
-check(last_snapshot().recent_cwd == "/tmp/recents/repo", "This folder scopes the snapshot to the panel path")
-check(uids(s.recent) == "repo-1", "This folder shows only its chats")
-check(shows(s, "repo-1") and not shows(s, "all-1"), "This folder rows come from the folder list")
-check(s.rows["card:first"] and s.rows.create.ref.act == "create", "history alone leaves an Add folder prompt")
+-- A previously enabled activity view keeps explicit pins without restoring either feed.
+do
+    kv["sidebar-state:v1"] = {activity = true, sel = "recent:old"}
+    kv["recents-filter:v2"] = "all"
+    pinned = {{uid = "pin-1", title = "Reference", pinned = true}}
+    local restored = start({recents = "all"}); flush()
+    action(restored, "live-agents", {agents = {{pane = 9, cwd = "/tmp", title = "Unassigned"}}}); flush()
+    check(restored.rows["card:first"] and restored.rows.create.ref.act == "create", "history alone leaves an Add folder prompt")
+    check(restored.rows["h:pinned"] and restored.rows["pin:pin-1"], "existing pins stay visible")
+    check(not restored.rows["h:live"] and not restored.rows["live:9"] and not restored.rows["h:recent"], "old settings cannot restore duplicate feeds")
+    action(restored, "toggle-pinned")
+    check(restored.rows["h:pinned"] and not restored.rows["pin:pin-1"], "pinned chats still collapse")
+    action(restored, "toggle-pinned")
+    action(restored, "show-pinned")
+    check(not restored.rows["h:pinned"] and not restored.rows["pin:pin-1"], "the view option hides pinned chats")
+    action(restored, "show-pinned"); flush()
+    check(restored.rows["pin:pin-1"] and not restored.rows["h:live"] and not restored.rows["h:recent"], "showing pins only restores pins")
+    kv["sidebar-state:v1"], kv["recents-filter:v2"], pinned = nil, nil, {}
+end
 local chosen = panel.init(cx, {"projects", "/tmp"}, {view = "discovered", group_chosen = true, mode = "workspaces"}); flush()
 check(chosen.mode == "projects" and chosen.rows["card:first"] and not chosen.rows["h:recent"], "old grouping and workspace state do not auto-populate the sidebar")
-check(last_snapshot().recent == 0 and not last_snapshot().recent_cwd, "a project-only panel does not request unrelated recents")
 action(chosen, "panel-options")
-check(table.concat(chosen.menu.ids, ",") == "remove-projects,refresh,activity,mode=settings", "manual projects have no discovery, ignore or archive controls")
+check(table.concat(chosen.menu.ids, ",") == "remove-projects,refresh,show-pinned,mode=settings", "only pinned chats have an optional section")
 panel.event(chosen, {ev = "action", id = "layer.menu", act = "menu-close"}, cx)
 check(chosen.menu == nil, "outside click dismisses view options")
 action(chosen, "mode", "settings"); flush()
@@ -159,99 +158,30 @@ action(chosen, "mode", "search"); flush()
 check(chosen.mode == "search", "the search action opens search")
 action(chosen, "mode", "projects"); flush()
 check(chosen.mode == "projects" and chosen.rows["card:first"] and not panel.save(chosen).view, "returning from search keeps manual projects only")
--- Switching scope drops the old rows at once and shows the loading state.
-action(s, "recent", "all")
-check(#s.recent == 0 and note(s, "recent:wait") == "Loading chats…", "switching scope shows a loading state")
-check(not shows(s, "repo-1"), "the previous scope's chats are not shown while loading")
-flush()
-check(s.recent_filter == "all", "All is selected")
-check(last_snapshot().recent_cwd == nil, "All sends the global snapshot without a folder")
-check(uids(s.recent) == "all-1,all-2", "All keeps the unchanged newest-first list")
-check(shows(s, "all-1") and not shows(s, "repo-1"), "All replaces the folder rows")
-check(kv["recents-filter:v2"] == "all", "the choice is remembered outside the panel state")
--- A reopened panel has no saved state and still keeps All.
-local reopened = start(nil)
-check(reopened.recent_filter == "all", "reopening the panel keeps All")
-flush()
-check(last_snapshot().recent_cwd == nil, "the reopened panel requests the global list")
-check(uids(reopened.recent) == "all-1,all-2", "the reopened panel lists every folder")
--- Saved panel state still wins over the remembered choice.
-local saved_folder = start({recents = "folder"})
-check(saved_folder.recent_filter == "folder", "saved panel state restores its own scope")
-flush()
-check(last_snapshot().recent_cwd == "/tmp/recents/repo", "the restored scope decides the request")
--- Values written under the old All default are not read back.
-kv["recents-filter:v2"] = nil
-kv["recents-filter:v1"] = "all"
-local legacy = start({recent_filter = "all"})
-check(legacy.recent_filter == "folder", "old automatic All values fall back to This folder")
-flush()
--- An empty folder says so instead of showing chats from elsewhere.
-local folder = start({recents = "folder"})
-check(#folder.recent == 0 and note(folder, "recent:wait") == "Loading chats…", "a restored folder waits for its own list")
-flush()
-scoped_recent = {}
-action(folder, "reload"); flush()
-check(note(folder, "recent:none") == "No chats in this folder yet", "an empty folder shows its empty state")
--- A different panel path follows the scope, and the saved state carries it across reload.
-scoped_recent = {{uid = "other-1", title = "Other one"}}
-action(folder, "open=projects:/tmp/recents/other")
-check(#folder.recent == 0 and note(folder, "recent:wait") == "Loading chats…", "a new panel path drops the old folder's rows")
-flush()
-check(last_snapshot().recent_cwd == "/tmp/recents/other", "changing the panel path scopes This folder to it")
-check(uids(folder.recent) == "other-1", "changing the panel path refreshes the folder list")
+-- A different panel path survives reload even without a folder feed.
+local folder = start(nil); flush()
+action(folder, "open=projects:/tmp/recents/other"); flush()
 local carried = panel.save(folder)
 check(carried.ctx_cwd == "/tmp/recents/other", "the panel saves the path it was retargeted to")
 local retargeted = start(carried)
 check(retargeted.ctx_cwd == "/tmp/recents/other", "a reloaded panel restores the retargeted path")
 flush()
-check(last_snapshot().recent_cwd == "/tmp/recents/other", "the restored path scopes the snapshot")
-check(uids(retargeted.recent) == "other-1", "the restored path lists its own chats")
--- A superseded scope's response never replaces the current scope's rows.
-action(retargeted, "recent", "all")          -- request 1: all
+-- A newer request supersedes an older snapshot, even when the older one finishes last.
+action(retargeted, "reload")
 local stale = table.remove(pending, 1)
-scoped_recent = {{uid = "fresh-1", title = "Fresh one"}}
-action(retargeted, "recent", "folder")       -- request 2: folder
-local fresh = table.remove(pending, 1)
-stale.cb({projects = {}, settings = {}, pinned = {}, recent = {{uid = "stale-1"}}}, nil)
-check(#retargeted.recent == 0 and not shows(retargeted, "stale-1"), "a superseded scope's response is ignored")
-fresh.cb({projects = {}, settings = {}, pinned = {}, recent = {{uid = "fresh-1"}}}, nil)
-check(uids(retargeted.recent) == "fresh-1", "the current scope's response applies")
--- Switching away and back before either answer lands stays loading through later rebuilds.
-action(retargeted, "recent", "all")
-action(retargeted, "recent", "folder")
-action(retargeted, "mode", "projects")
-check(note(retargeted, "recent:wait") == "Loading chats…", "switching back before either answer lands stays loading after a rebuild")
-flush()
-check(uids(retargeted.recent) == "fresh-1", "the folder's own answer then replaces the loading state")
--- A failed snapshot shows an error and never the previous list.
+action(retargeted, "reload"); flush()
+stale.cb({projects = {{id = "old", name = "Stale", folders = {"/tmp/old"}}}}, nil)
+check(retargeted.rows["card:first"] and not retargeted.rows["project:old"], "stale projects do not replace a newer snapshot")
 snapshot_error = "library unavailable"
 action(retargeted, "reload")
 flush()
 check(retargeted.error == "library unavailable", "the failure is reported")
-check(#retargeted.recent == 0 and not shows(retargeted, "fresh-1"), "a failed reload drops the old rows")
-check(note(retargeted, "recent:wait") == "Couldn't load chats", "the recents area reports the failure instead of chats")
 snapshot_error = nil
 action(retargeted, "refresh"); flush()
-check(uids(retargeted.recent) == "fresh-1", "explicit Refresh retries the library and recovers the folder list")
--- Changing scope keeps the page that holds the Recents header and its toggle.
-projects = {}
-for i = 1, 160 do projects[i] = {id = tostring(i), name = "P" .. i, icon = "folder", folders = {"/tmp/p" .. i}, count = 0} end
-action(retargeted, "reload"); flush()
-local index = table.find(retargeted.order, "h:recent")
-check(index ~= nil, "the Recents header is in the list")
-local recents_page = math.floor((index - 1) / 150)
-check(recents_page > 0, "the fixture puts Recents on a later page")
-retargeted.page = recents_page
-action(retargeted, "recent", if retargeted.recent_filter == "folder" then "all" else "folder")
-check(retargeted.page == recents_page, "changing scope keeps the Recents page visible")
-flush()
-check(retargeted.page == recents_page, "the Recents page stays visible after the snapshot lands")
+check(not retargeted.error and retargeted.rows["card:first"], "explicit Refresh recovers from a failed snapshot")
 -- The followed terminal's folder retargets the panel in place.
 local function follow(s, path) panel.event(s, {ev = "action", id = "main", act = "follow-cwd", value = path}, cx) end
-if retargeted.recent_filter ~= "folder" then action(retargeted, "recent", "folder"); flush() end
-scoped_recent = {{uid = "cd-1", title = "After cd"}}
-retargeted.page = recents_page
+local count = #calls
 retargeted.menu = {ids = {"refresh"}, selected = "refresh"}
 retargeted.editor = modules["project-editor"].new({name = "", folders = {}})
 follow(retargeted, "/tmp/recents/cd")
@@ -260,28 +190,12 @@ check(retargeted.menu ~= nil and retargeted.mode == "projects", "following a fol
 check(retargeted.editor ~= nil, "following a folder leaves an open dialog alone")
 retargeted.editor = nil
 flush()
-check(last_snapshot().recent_cwd == "/tmp/recents/cd", "This folder follows the terminal's folder")
-check(uids(retargeted.recent) == "cd-1", "the followed folder's chats replace the old ones")
-check(retargeted.page == recents_page, "following a folder keeps the Recents page")
-local count = #calls
+check(#calls == count, "changing folder does not reload an unscoped projects list")
 follow(retargeted, "/tmp/recents/cd")
 follow(retargeted, "")
 check(#calls == count and retargeted.ctx_cwd == "/tmp/recents/cd", "the same or an unknown folder changes nothing")
--- A selected chat from the old folder and its row menu leave with it; the page stays.
-check(retargeted.rows["recent:cd-1"] ~= nil, "the fixture shows the followed folder's chat")
-retargeted.sel = "recent:cd-1"
-retargeted.menu = {target = "recent:cd-1", ids = {"resume"}, selected = "resume"}
-scoped_recent = {{uid = "cd-2", title = "Next folder"}}
-follow(retargeted, "/tmp/recents/cd2")
-check(retargeted.menu == nil and retargeted.sel == nil, "the old folder's selected chat and its row menu are dropped")
-flush()
-check(retargeted.page == recents_page and uids(retargeted.recent) == "cd-2", "a selected chat from the old folder does not move the page")
-action(retargeted, "recent", "all"); flush()
-count = #calls
-follow(retargeted, "/tmp/recents/elsewhere")
-check(retargeted.ctx_cwd == "/tmp/recents/elsewhere" and #calls == count, "with All the folder only relabels the panel")
-check(panel.save(retargeted).ctx_cwd == "/tmp/recents/elsewhere", "a followed folder survives reload")
--- Search's folder scopes follow too, from their first page.
+check(panel.save(retargeted).ctx_cwd == "/tmp/recents/cd", "a followed folder survives reload")
+-- Search's folder scopes follow from their first page.
 action(retargeted, "open=search:"); flush()
 action(retargeted, "scope", "workspace"); flush()
 retargeted.offset = 40
@@ -293,34 +207,37 @@ action(retargeted, "refresh"); flush()
 check(table.find(opened, "tern-projects://follow?") ~= nil, "Refresh asks the window for the followed folder")
 -- A custom OMP wrapper selected as the default resumes OMP chats through the wrapper.
 snapshot_settings = {default_harness = "custom:omp-astra", custom_commands = {{id = "omp-astra", name = "omp-astra", command = "omp-astra --profile work"}}}
-global_recent = {{uid = "omp-1", title = "OMP chat", agent = "omp", cwd = "/tmp/recents/repo", resume = {kind = "tab", command = "omp --resume '/tmp/omp.jsonl'"}}}
-scoped_recent = global_recent
+local chats = {{uid = "omp-1", title = "OMP chat", agent = "omp", cwd = "/tmp/recents/repo", resume = {kind = "tab", command = "omp --resume '/tmp/omp.jsonl'"}}}
+projects = {{id = "repo", name = "Repo", folders = {"/tmp/recents/repo"}, sessions = chats, count = 1}}
 local omp_panel = start(nil); flush()
-omp_panel.sel = "recent:omp-1"
+action(omp_panel, "history", "project:repo"); flush()
+omp_panel.sel = "project:repo:omp-1"
 table.clear(launched)
 action(omp_panel, "resume"); flush()
 check(#launched == 1 and launched[1].command == "omp-astra --profile work --resume '/tmp/omp.jsonl'" and launched[1].resuming, "custom OMP default resumes through its wrapper")
 snapshot_settings = {default_harness = "omp", custom_commands = {}}
 action(omp_panel, "reload"); flush()
-omp_panel.sel = "recent:omp-1"
+omp_panel.sel = "project:repo:omp-1"
 action(omp_panel, "resume"); flush()
 check(launched[#launched].command == "omp --resume '/tmp/omp.jsonl'", "built-in OMP default keeps the plain resume command")
 -- Read state is a chat action, not a side effect of selection or refreshing.
-table.insert(global_recent, {uid = "omp-2", title = "Second OMP chat", agent = "omp", cwd = "/tmp/recents/repo", resume = {kind = "tab", command = "omp --resume '/tmp/other.jsonl'"}})
+table.insert(chats, {uid = "omp-2", title = "Second OMP chat", agent = "omp", cwd = "/tmp/recents/repo", resume = {kind = "tab", command = "omp --resume '/tmp/other.jsonl'"}})
+projects[1].count = #chats
 action(omp_panel, "reload"); flush()
-omp_panel.sel = "recent:omp-1"
-global_recent[2].unread = true
+omp_panel.sel = "project:repo:omp-1"
+chats[2].unread = true
 action(omp_panel, "reload"); flush()
-check(omp_panel.rows["recent:omp-2"].ref.unread == true, "refresh does not acknowledge an unread chat")
+check(omp_panel.rows["project:repo:omp-2"].ref.unread == true, "refresh does not acknowledge an unread chat")
 table.clear(launched)
-action(omp_panel, "resume", "recent:omp-2"); flush()
-check(omp_panel.rows["recent:omp-2"].ref.unread == false, "opening an unread chat acknowledges it")
+action(omp_panel, "resume", "project:repo:omp-2"); flush()
+check(omp_panel.rows["project:repo:omp-2"].ref.unread == false, "opening an unread chat acknowledges it")
 check(#launched == 1 and launched[1].command == "omp --resume '/tmp/other.jsonl'" and launched[1].placement == "tab", "acknowledging keeps Resume intact")
 -- Open chats reuse the window's existing unseen-result ledger.
 panel.event(omp_panel, {ev = "action", act = "live-agents", value = {agents = {{pane = 9, title = "Open chat", state = "idle", cwd = "/tmp/recents/repo"}}}}, cx)
 action(omp_panel, "mode", "projects")
 table.clear(opened)
-action(omp_panel, "mark-unread", "live:9")
+check(omp_panel.rows["project:repo:live:9"] and not omp_panel.rows["live:9"], "the live chat only appears under its project")
+action(omp_panel, "mark-unread", "project:repo:live:9")
 check(opened[1] == "tern-projects://unread?pane=9", "Mark as unread on an open chat routes to the window's unread ledger")
 -- Two windows attached to this host publish different lists; the panel keeps to one.
 local function publish(window, here, ...)
@@ -685,7 +602,7 @@ panel.unmount(closing_panel, cx)
 check(closing_panel.alive == false, "unmount marks the panel dead")
 settle()
 check(renders == renders_before, "a late library reply after unmount does not render")
-print("Recents scope: " .. tostring(assertions) .. " assertions passed (no model or network)")
+print("Projects panel: " .. tostring(assertions) .. " assertions passed (no model or network)")
 '''
     names = ("i18n", "textfield", "fmt", "input", "ui", "batch", "project-editor", "picker", "resume", "chat-launch", "sidebar-view", "panel")
     modules = []

@@ -40,10 +40,7 @@
     "min_ago": "{count} 分钟前",
     "hour_ago": "{count} 小时前",
     "day_ago": "{count} 天前",
-    "on_date": "于 {date}",
-    "elapsed_sec": "{n}秒",
-    "elapsed_min": "{n}分",
-    "elapsed_hour": "{n}时"
+    "on_date": "于 {date}"
   },
   "agent": {
     "custom": "自定义命令",
@@ -56,9 +53,7 @@
     "done": "已完成",
     "unread": "未读",
     "failed": "失败",
-    "idle": "空闲",
     "exited": "已退出",
-    "current": "当前",
     "open": "已打开",
     "current_title": "当前"
   },
@@ -247,17 +242,12 @@
     },
     "section": {
       "open_chats": "已打开对话",
-      "no_open_chats": "当前窗口没有已打开的对话",
       "pinned": "已置顶",
       "projects": "我的项目",
-      "recents": "最近对话",
       "no_projects_title": "暂无项目",
       "no_projects_body": "添加文件夹后，这里会显示该目录和子目录中的会话。",
       "create_project": "添加文件夹",
-      "recent_error": "无法加载对话",
       "loading_chats": "正在加载对话…",
-      "no_chats_in_folder": "当前目录暂无对话",
-      "no_chats_yet": "暂无对话",
       "search_all_chats": "搜索全部对话",
       "show_all_chats": "显示全部对话",
       "clear_project_filter": "清除项目筛选",
@@ -271,7 +261,6 @@
     "bar": {
       "new_chat": "新建对话",
       "new_chat_in": "用 Tern 默认智能体在 {target} 新建会话",
-      "open_chats_title": "已打开对话 ({shortcut})",
       "search_placeholder": "搜索对话标题和消息内容",
       "search_aria": "搜索对话",
       "all_projects": "全部项目",
@@ -282,10 +271,7 @@
       "sort_best": "最相关",
       "sort_title": "搜索结果排序",
       "search_options_title": "搜索选项 (⇧F10)",
-      "this_folder": "当前目录",
-      "this_folder_title": "位于 {path} 的最近对话",
-      "all": "全部",
-      "all_title": "所有文件夹的最近对话"
+      "this_folder": "当前目录"
     },
     "rows": {
       "show_more": "再显示 {count} 条",
@@ -457,7 +443,7 @@
       "filter_clear": "清除项目筛选",
       "sort_updated": "排序：最新",
       "sort_relevance": "排序：最相关",
-      "activity": "显示已打开、置顶和最近对话",
+      "show_pinned": "显示置顶对话",
       "live_focus": "聚焦智能体",
       "live_copy_cwd": "复制文件夹路径",
       "search_options_title": "搜索选项",

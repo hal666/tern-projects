@@ -40,10 +40,7 @@
     "min_ago": "{count, plural, one {# minute ago} other {# minutes ago}}",
     "hour_ago": "{count, plural, one {# hour ago} other {# hours ago}}",
     "day_ago": "{count, plural, one {# day ago} other {# days ago}}",
-    "on_date": "on {date}",
-    "elapsed_sec": "{n}s",
-    "elapsed_min": "{n}m",
-    "elapsed_hour": "{n}h"
+    "on_date": "on {date}"
   },
   "agent": {
     "custom": "Custom command",
@@ -56,9 +53,7 @@
     "done": "Done",
     "unread": "Unread",
     "failed": "Failed",
-    "idle": "Idle",
     "exited": "Exited",
-    "current": "current",
     "open": "Open",
     "current_title": "Current"
   },
@@ -247,17 +242,12 @@
     },
     "section": {
       "open_chats": "Open chats",
-      "no_open_chats": "No open chats in this window",
       "pinned": "Pinned",
       "projects": "My projects",
-      "recents": "Recents",
       "no_projects_title": "No projects yet",
       "no_projects_body": "Choose a folder to see chats from it and its subfolders.",
       "create_project": "Add folder",
-      "recent_error": "Couldn't load chats",
       "loading_chats": "Loading chats…",
-      "no_chats_in_folder": "No chats in this folder yet",
-      "no_chats_yet": "No chats yet",
       "search_all_chats": "Search all chats",
       "show_all_chats": "Show all chats",
       "clear_project_filter": "Clear project filter",
@@ -271,7 +261,6 @@
     "bar": {
       "new_chat": "New chat",
       "new_chat_in": "New chat in {target} with Tern’s default agent",
-      "open_chats_title": "Open chats ({shortcut})",
       "search_placeholder": "Search chat titles and messages",
       "search_aria": "Search chats",
       "all_projects": "All projects",
@@ -282,10 +271,7 @@
       "sort_best": "Best match",
       "sort_title": "Search result order",
       "search_options_title": "Search options (⇧F10)",
-      "this_folder": "This folder",
-      "this_folder_title": "Recent chats started in {path}",
-      "all": "All",
-      "all_title": "Recent chats from every folder"
+      "this_folder": "This folder"
     },
     "rows": {
       "show_more": "Show {count} more",
@@ -457,7 +443,7 @@
       "filter_clear": "Clear project filter",
       "sort_updated": "Sort: Newest",
       "sort_relevance": "Sort: Best match",
-      "activity": "Open, pinned and recent chats",
+      "show_pinned": "Show pinned chats",
       "live_focus": "Focus agent",
       "live_copy_cwd": "Copy folder",
       "search_options_title": "Search options",

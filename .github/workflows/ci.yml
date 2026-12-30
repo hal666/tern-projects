@@ -47,7 +47,7 @@ jobs:
         run: python3 scripts/test_i18n.py
       - name: Check chat launch authorization
         run: python3 scripts/test_chat_launch.py
-      - name: Check Recents folder scope
+      - name: Check project rows, pinned chats and panel actions
         run: python3 scripts/test_recents.py
       - name: Check panel folder follows the terminal
         run: python3 scripts/test_follow_cwd.py
