@@ -402,7 +402,7 @@
 	.tp-set-l { flex: 1 1 0; min-width: 0; }
 	.tp-set-t { font-weight: 500; color: var(--t1); }
 	.tp-set-d { margin-top: 2px; font-size: 12px; line-height: 1.4; color: var(--t3); }
-	.tp-set-c { flex: none; display: flex; }
+	.tp-set-c { flex: none; display: flex; align-items: center; gap: 4px; }
 	.tp-choice { width: 100%; min-height: 42px; gap: 6px; background: transparent; font: 13px var(--sans); }
 	.tp-choice:not(.kfocus):hover { background: var(--l1); border-radius: 10px; }
 	.tp-choice:active { background: var(--l2); }

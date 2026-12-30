@@ -43,7 +43,6 @@ local UPDATE_DEFAULTS: { [string]: string } = {
 	["updates.manifest_wrong_plugin"] = "Manifest is not schema 1 for tern-projects.",
 	["updates.manifest_version_format"] = "Manifest version must be stable major.minor.patch.",
 	["updates.read_manifest_failed"] = "Cannot read installed plugin manifest: {err}",
-	["updates.manual_hint"] = "{message} Run manually: {command}. Linked development plugins are not replaced; update their checkout instead.",
 	["updates.read_prefs_failed"] = "Cannot read update preferences: {err}",
 	["updates.prefs_malformed"] = "Saved update preferences are malformed.",
 	["updates.pending_malformed"] = "Saved pending installation is malformed; no installation will be started.",
@@ -247,10 +246,6 @@ local function cancel_timer()
 	if timer then timer:cancel(); timer = nil end
 end
 
-local function manual(message: StoredMessage): Message
-	return msg("updates.manual_hint", { message = message, command = COMMAND })
-end
-
 local function save(): (boolean, string?)
 	local ok, err = pcall(tern.kv.set, KEY, cache)
 	return ok, if ok then nil else tostring(err)
@@ -280,13 +275,19 @@ local function load(): (boolean, Message?)
 		or (value.pending.auto ~= nil and type(value.pending.auto) ~= "boolean")) then
 		return false, msg("updates.pending_malformed")
 	end
+	-- Older versions wrapped failures in the terminal instructions now shown separately.
+	local failure = value.failure
+	if type(failure) == "table" and failure.key == "updates.manual_hint" then
+		if not failure.args or not valid_message(failure.args.message, 0) then return false, msg("updates.prefs_malformed") end
+		failure = failure.args.message
+	end
 	cache = {
 		schema = 1, automatic = value.automatic, auto_install = value.auto_install == true,
 		auto_attempted = value.auto_attempted,
 		auto_failed = value.auto_failed == true,
 		attempted_at = value.attempted_at,
 		checked_at = value.checked_at, latest_version = value.latest_version,
-		failure = if value.failure ~= nil then clone_message(value.failure) else nil,
+		failure = if failure ~= nil then clone_message(failure) else nil,
 		pending = if value.pending then { version = value.pending.version, started_at = value.pending.started_at, auto = if value.pending.auto == true then true else nil } else nil,
 		completed_version = value.completed_version,
 	}
@@ -341,7 +342,7 @@ local function finish_install(target: string, failure: Message?, is_auto: boolea
 		failure = msg("updates.auto_failed_prefix", { detail = failure })
 	end
 	cache.auto_failed = failure ~= nil and is_auto == true
-	cache.failure = if failure then manual(failure) else nil
+	cache.failure = failure
 	if not failure then
 		cache.latest_version = installed
 		-- Saved with pending removal so the window can notify once after reload.
@@ -355,7 +356,7 @@ local function finish_install(target: string, failure: Message?, is_auto: boolea
 		elseif failure and is_auto and installed and newer(target, installed) then "available"
 		elseif failure then "error"
 		else "updated"
-	state_message = if not saved then manual(msg("updates.save_recovery_failed", { err = tostring(save_error) }))
+	state_message = if not saved then msg("updates.save_recovery_failed", { err = tostring(save_error) })
 		elseif failure then cache.failure
 		elseif is_auto then msg("updates.auto_updated", { version = tostring(installed) })
 		else msg("updates.updated_to", { version = tostring(installed) })
@@ -436,7 +437,7 @@ maybe_auto_install = function()
 		cache.pending = nil
 		cache.auto_attempted = previous_attempted
 		state.status = "error"
-		state_message = manual(msg("updates.save_auto_state_failed", { err = tostring(err) }))
+		state_message = msg("updates.save_auto_state_failed", { err = tostring(err) })
 		notify()
 		return
 	end
@@ -457,11 +458,11 @@ function updates.start(local_build: boolean?)
 	cached_state()
 	local installed, read_error = installed_version()
 	if installed then state.current_version = installed end
-	if not loaded then state.status = "error"; state_message = manual(load_error :: Message); notify(); return end
+	if not loaded then state.status = "error"; state_message = load_error; notify(); return end
 	if cache.pending then recover_install(cache.pending); notify(); return end
 	if not installed then
 		state.status = "error"
-		state_message = manual(read_error :: Message)
+		state_message = read_error
 	else
 		-- A failed in-app install leaves latest_version set; a newer installation
 		-- from the terminal supersedes it, so the saved failure is stale.
@@ -499,7 +500,7 @@ check = function()
 	if not storage_ready then
 		local loaded, err = load()
 		storage_ready = loaded
-		if not loaded then state.status = "error"; state_message = manual(err :: Message); notify(); return end
+		if not loaded then state.status = "error"; state_message = err; notify(); return end
 		state.automatic = cache.automatic
 		state.auto_install = cache.auto_install == true
 		if cache.pending then recover_install(cache.pending); notify(); return end
@@ -515,7 +516,7 @@ check = function()
 		finished = true
 		cache.latest_version = latest
 		cache.auto_failed = false
-		cache.failure = if failure then manual(failure) else nil
+		cache.failure = failure
 		if latest then cache.checked_at = os.time() end
 		local persisted, persist_error = save()
 		active = nil
@@ -523,7 +524,7 @@ check = function()
 		state.checked_at = cache.checked_at
 		state.latest_version = latest
 		state.status = if failure or not persisted then "error" elseif latest and newer(latest, state.current_version) then "available" else "current"
-		state_message = if not persisted then manual(msg("updates.save_check_state_failed", { err = tostring(persist_error) })) else cache.failure
+		state_message = if not persisted then msg("updates.save_check_state_failed", { err = tostring(persist_error) }) else cache.failure
 		schedule()
 		-- Starting an installation cancels the timer; finish_install reschedules.
 		maybe_auto_install()
@@ -555,7 +556,7 @@ end
 
 function updates.set_automatic(enabled: boolean)
 	if not started then updates.start() end
-	if not storage_ready then state.status = "error"; state_message = manual(msg("updates.unreadable_prefs")); notify(); return end
+	if not storage_ready then state.status = "error"; state_message = msg("updates.unreadable_prefs"); notify(); return end
 	if cache.automatic == enabled then return end
 	local previous = cache.automatic
 	cache.automatic = enabled
@@ -563,7 +564,7 @@ function updates.set_automatic(enabled: boolean)
 	if not saved then
 		cache.automatic = previous
 		state.status = "error"
-		state_message = manual(msg("updates.save_auto_pref_failed", { err = tostring(err) }))
+		state_message = msg("updates.save_auto_pref_failed", { err = tostring(err) })
 		notify()
 		return
 	end
@@ -575,7 +576,7 @@ function updates.set_automatic(enabled: boolean)
 end
 function updates.set_auto_install(enabled: boolean)
 	if not started then updates.start() end
-	if not storage_ready then state.status = "error"; state_message = manual(msg("updates.unreadable_prefs")); notify(); return end
+	if not storage_ready then state.status = "error"; state_message = msg("updates.unreadable_prefs"); notify(); return end
 	if cache.auto_install == enabled then
 		if state.auto_install ~= enabled then
 			state.auto_install = enabled
@@ -590,7 +591,7 @@ function updates.set_auto_install(enabled: boolean)
 	if not saved then
 		cache.auto_install = previous
 		state.status = "error"
-		state_message = manual(msg("updates.save_auto_install_pref_failed", { err = tostring(err) }))
+		state_message = msg("updates.save_auto_install_pref_failed", { err = tostring(err) })
 		notify()
 		return
 	end
@@ -604,11 +605,11 @@ end
 function updates.install(expected_version: string)
 	if not started then updates.start() end
 	if active or state.status ~= "available" or state.latest_version ~= expected_version then return end
-	if not storage_ready then state.status = "error"; state_message = manual(msg("updates.save_approval_failed")); notify(); return end
+	if not storage_ready then state.status = "error"; state_message = msg("updates.save_approval_failed"); notify(); return end
 	local installed, read_error = installed_version()
 	if not installed or installed ~= state.current_version or not newer(expected_version, installed) then
 		state.status = "error"
-		state_message = manual(read_error or msg("updates.plugin_changed"))
+		state_message = read_error or msg("updates.plugin_changed")
 		notify()
 		return
 	end
@@ -619,7 +620,7 @@ function updates.install(expected_version: string)
 	if not saved then
 		cache.pending = nil
 		state.status = "error"
-		state_message = manual(msg("updates.save_approval_not_started", { err = tostring(err) }))
+		state_message = msg("updates.save_approval_not_started", { err = tostring(err) })
 		notify()
 		return
 	end

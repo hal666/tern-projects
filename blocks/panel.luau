@@ -1521,7 +1521,7 @@ end
 
 local SETTINGS = {"default-picker", "new-chat-placement", "resume-placement"}
 if not updates.get().local_build then
-	for _, id in {"update-auto", "update-auto-install", "update-check", "update-install", "update-copy"} do table.insert(SETTINGS, id) end
+	for _, id in {"update-install", "update-check", "update-auto", "update-auto-install", "update-copy"} do table.insert(SETTINGS, id) end
 end
 local function update_busy(snapshot: any): boolean
 	return snapshot.status == "checking" or snapshot.status == "installing"
@@ -2008,7 +2008,9 @@ local function settings_key(s: any, k: Key): boolean
 	local name = k.name
 	local idx = table.find(SETTINGS, s.settings_focus) or 0
 	if name == "up" or name == "down" then
-		idx = if idx == 0 then (if name == "up" then #SETTINGS else 1) else math.clamp(idx + (if name == "up" then -1 else 1), 1, #SETTINGS)
+		local step = if name == "up" then -1 else 1
+		idx = if idx == 0 then (if step < 0 then #SETTINGS else 1) else math.clamp(idx + step, 1, #SETTINGS)
+		if SETTINGS[idx] == "update-install" and s.update_snapshot.status ~= "available" then idx += step end
 		s.settings_focus = SETTINGS[idx]
 		return true
 	end
@@ -2245,55 +2247,57 @@ local function pager(s: any): any?
 		c.icon_button("chev-r", "page=next", i18n.t("common.next_page", "Next page"), {variant = "ghost", size = "xs", disabled = s.page + 1 >= pages}),
 	})
 end
-local function setting_row(key: string, focused: boolean, label: string, desc: string, control: any): any
+local function setting_row(key: string, focused: boolean, label: string, desc: string?, ...: any): any
+	local text = {ui.el("div", {class = "tp-set-t", text = label})}
+	if desc then table.insert(text, ui.el("div", {class = "tp-set-d", text = desc})) end
 	return ui.el("div", {key = key, class = "tp-set" .. (if focused then " kfocus" else "")}, {
-		ui.el("div", {class = "tp-set-l"}, {ui.el("div", {class = "tp-set-t", text = label}), ui.el("div", {class = "tp-set-d", text = desc})}),
-		ui.el("div", {class = "tp-set-c"}, {control}),
+		ui.el("div", {class = "tp-set-l"}, text),
+		ui.el("div", {class = "tp-set-c"}, {...}),
 	})
 end
 local function updates_view(s: any): any
-	local snapshot = s.update_snapshot
-	local f, busy = s.settings_focus, update_busy(snapshot)
-	local labels = {
-		idle = i18n.t("panel.updates.status_idle", "Not checked yet"), checking = i18n.t("panel.updates.status_checking", "Checking for updates…"), current = i18n.t("panel.updates.status_current", "Up to date"),
-		available = i18n.t("panel.updates.status_available", "Update available"), installing = i18n.t("panel.updates.status_installing", "Installing update…"), updated = i18n.t("panel.updates.status_updated", "Update installed"), error = i18n.t("panel.updates.status_error", "Update failed"),
-	}
-	local descriptions = {
-		idle = i18n.t("panel.updates.desc_idle", "Check hal666/tern-projects for a newer version."),
-		checking = i18n.t("panel.updates.desc_checking", "Checking hal666/tern-projects on GitHub."),
-		current = i18n.t("panel.updates.desc_current", "The installed version is current."),
-		available = i18n.t("panel.updates.desc_available", "Review and confirm before replacing installed plugin files."),
-		installing = i18n.t("panel.updates.desc_installing", "Replacing installed files and reloading the plugin. Please wait."),
-		updated = i18n.t("panel.updates.desc_updated", "The new plugin version is installed."),
-		error = i18n.t("panel.updates.desc_error", "Check again, or copy the update command to run in your terminal."),
-	}
-	local automatic = if snapshot.automatic then "on" else "off"
-	local on_label, off_label = i18n.t("common.on", "On"), i18n.t("common.off", "Off")
-	local rows = {
-		setting_row("update-version", false, i18n.t("panel.updates.installed_version", "Installed version"), i18n.t("panel.updates.installed_version_desc", "Projects plugin on this machine."), c.note(snapshot.current_version)),
-		setting_row("update-latest", false, i18n.t("panel.updates.latest_version", "Latest version"), if snapshot.checked_at then i18n.t("panel.updates.checked_ago", "Checked {ago}", { ago = fmt.ago(snapshot.checked_at * 1000) }) else i18n.t("panel.updates.no_check_yet", "No completed check yet."),
-			c.note(snapshot.latest_version or i18n.t("panel.updates.not_checked", "Not checked"))),
-		setting_row("update-auto", f == "update-auto", i18n.t("panel.updates.automatic_checks", "Automatic checks"), i18n.t("panel.updates.automatic_checks_desc", "At startup and every 15 minutes."),
-			if busy then c.button(if snapshot.automatic then on_label else off_label, nil, {size = "sm", disabled = true, focused = f == "update-auto"})
-			else c.seg({{id = "on", label = on_label}, {id = "off", label = off_label}}, automatic, "update-auto", {size = "sm", focused = if f == "update-auto" then automatic else nil})),
-		setting_row("update-auto-install", f == "update-auto-install", i18n.t("panel.updates.automatic_install", "Automatic installation"),
-			if not snapshot.automatic then i18n.t("panel.updates.requires_auto_checks", "Requires automatic checks.") else i18n.t("panel.updates.automatic_install_desc", "Install updates without review. Off by default."),
-			if not snapshot.auto_install and (busy or not snapshot.automatic) then c.button(off_label, nil, {size = "sm", disabled = true, focused = f == "update-auto-install"})
-			else c.seg({{id = "on", label = on_label}, {id = "off", label = off_label}}, if snapshot.auto_install then "on" else "off", "update-auto-install", {size = "sm", focused = if f == "update-auto-install" then (if snapshot.auto_install then "on" else "off") else nil})),
-		setting_row("update-check", f == "update-check", labels[snapshot.status], descriptions[snapshot.status],
-			c.button(if snapshot.status == "checking" then i18n.t("panel.updates.checking_btn", "Checking…") else i18n.t("panel.updates.check_now", "Check now"), "update-check", {size = "sm", disabled = busy, focused = f == "update-check"})),
-	}
-	if snapshot.message then
-		-- An available update only carries an error banner after a failed automatic installation.
-		local failed = snapshot.status == "error" or (snapshot.status == "available" and (snapshot.auto_failed == true or string.find(snapshot.message, "^Automatic installation failed") ~= nil))
-		table.insert(rows, c.banner("update-message", if failed then "error" else "info", if failed then "warn" else nil, snapshot.message))
+	local snapshot, f = s.update_snapshot, s.settings_focus
+	local status, busy = snapshot.status, update_busy(snapshot)
+	local version = snapshot.current_version
+	local check = i18n.t("panel.updates.check_now", "Check now")
+	local checked = if snapshot.checked_at and not busy then i18n.t("panel.updates.checked_ago", "Checked {ago}", {ago = fmt.ago(snapshot.checked_at * 1000)}) else nil
+	local label = if status == "available" or (status == "error" and snapshot.latest_version and snapshot.latest_version ~= version)
+		then version .. " → " .. snapshot.latest_version
+		elseif status == "current" then i18n.t("panel.updates.current", "{version} · Up to date", {version = version})
+		elseif status == "installing" or status == "updated" then snapshot.message
+		else i18n.t("panel.updates.version", "Version {version}", {version = version})
+	local primary, refresh
+	if status == "available" then
+		primary = c.button(i18n.t("panel.updates.review", "Review…"), "update-install", {variant = "primary", size = "sm", focused = f == "update-install"})
+		refresh = c.icon_button("redo", "update-check", check, {size = "sm", variant = "ghost", focused = f == "update-check"})
+	elseif status == "installing" then
+		primary = ui.node("spinner", {style = "ring", tone = "accent"})
+	else
+		if status == "checking" then
+			check = i18n.t("panel.updates.checking_btn", "Checking…")
+		elseif status == "error" then
+			check = i18n.t("panel.updates.retry", "Retry check")
+		end
+		primary = c.button(check, "update-check", {size = "sm", disabled = busy, focused = f == "update-check"})
 	end
-	table.insert(rows, setting_row("update-install", f == "update-install", i18n.t("panel.updates.install_btn", "Install update"),
-		if snapshot.status == "available" then i18n.t("panel.updates.install_review_desc", "Review the update from hal666/tern-projects (last checked {version}).", { version = snapshot.latest_version })
-		elseif snapshot.status == "installing" then i18n.t("panel.updates.install_in_progress_desc", "Installation is in progress.")
-		else i18n.t("panel.updates.install_check_first", "Check for an available update first."),
-		c.button(if snapshot.status == "installing" then i18n.t("panel.updates.installing_btn", "Installing…") else i18n.t("common.review_ellipsis", "Review…"), "update-install", {size = "sm", variant = "primary", disabled = snapshot.status ~= "available", focused = f == "update-install"})))
-	table.insert(rows, setting_row("update-copy", f == "update-copy", i18n.t("panel.updates.terminal_update", "Terminal update"), i18n.t("panel.updates.terminal_update_desc", "Copy the manual reinstall command. Linked dev checkouts are not overwritten."),
+	local rows = {setting_row("update-status", f == "update-check" or f == "update-install", label, checked, primary, refresh)}
+	if snapshot.message and (status == "error" or status == "available") then
+		table.insert(rows, c.banner("update-message", "error", "warn", snapshot.message))
+	end
+
+	local options = {{id = "on", label = i18n.t("common.on", "On")}, {id = "off", label = i18n.t("common.off", "Off")}}
+	local function toggle(key: string, title: string, desc: string?, enabled: boolean, disabled: boolean)
+		local active = if enabled then "on" else "off"
+		local control = if disabled then c.button(options[if enabled then 1 else 2].label, nil, {size = "sm", disabled = true})
+			else c.seg(options, active, key, {size = "sm", focused = if f == key then active else nil})
+		table.insert(rows, setting_row(key, f == key, title, desc, control))
+	end
+	toggle("update-auto", i18n.t("panel.updates.automatic_checks", "Automatic checks"), i18n.t("panel.updates.automatic_checks_desc", "At startup and every 15 min."), snapshot.automatic, busy)
+	-- Turning off a previous opt-in must remain possible even while checks are paused.
+	toggle("update-auto-install", i18n.t("panel.updates.automatic_install", "Auto-install"),
+		if snapshot.automatic then nil else i18n.t("panel.updates.requires_auto_checks", "Requires automatic checks."),
+		snapshot.auto_install, not snapshot.auto_install and (busy or not snapshot.automatic))
+	table.insert(rows, setting_row("update-copy", f == "update-copy", i18n.t("panel.updates.terminal_update", "Terminal update"), nil,
 		c.button(i18n.t("panel.updates.copy_command", "Copy command"), "update-copy", {size = "sm", icon = "copy", focused = f == "update-copy", title = snapshot.command})))
 	return ui.el("div", {key = "updates", class = "tp-card"}, rows)
 end
@@ -2705,6 +2709,7 @@ local panel: BlockDef<any> = {
 			if not live(s) then return end
 			s.update_snapshot = updates.get()
 			local conf, snapshot = s.confirm, s.update_snapshot
+			if s.settings_focus == "update-install" and snapshot.status ~= "available" then s.settings_focus = "update-check" end
 			if conf and conf.kind == "update" and (snapshot.status ~= "available" or snapshot.latest_version ~= conf.version) then
 				conf.buttons[2].disabled = true
 				conf.focus = 1

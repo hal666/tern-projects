@@ -1,7 +1,7 @@
 schema = 1
 id = "tern-projects"
 name = "Projects"
-version = "1.0.2"
+version = "1.0.3"
 description = "Group live chats by folder, pin projects, and search and resume local OMP, Claude Code, Codex and Pi sessions. No build required."
 icon = "folder"
 host = "host.luau"

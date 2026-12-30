@@ -664,27 +664,27 @@ local s1_zh = u1.get()
 check(not s1_zh.auto_install and updates_kv["plugin-updates:v1"].auto_install, "upstream consent does not grant or lose permission when switching forks")
 check(checked_url == "https://raw.githubusercontent.com/hal666/tern-projects/main/plugin.toml" and s1_zh.command == "tern plugin install github.com/hal666/tern-projects --force", "the update check and manual install target the same fork")
 check(s1_zh.status == "error", "updates check 503 sets error status")
-check(string.find(s1_zh.message or "", "更新检查返回 HTTP 503。", 1, true) ~= nil, "updates 503 message in zh-Hans")
-check(string.find(s1_zh.message or "", "可手动执行", 1, true) ~= nil, "updates manual hint in zh-Hans")
-check(type(updates_kv["plugin-updates:hal666:v1"]) == "table" and type(updates_kv["plugin-updates:hal666:v1"].failure) == "table", "persisted failure is structured table")
-check(updates_kv["plugin-updates:hal666:v1"].failure.key == "updates.manual_hint", "persisted failure uses updates.manual_hint key")
+check(s1_zh.message == "更新检查返回 HTTP 503。", "failure omits the separate terminal command in zh-Hans")
 
 active_locale = "en"
 local s1_en = u1.get()
-check(string.find(s1_en.message or "", "Update check returned HTTP 503.", 1, true) ~= nil, "updates 503 re-renders in en without reload")
-check(string.find(s1_en.message or "", "Run manually:", 1, true) ~= nil, "updates manual hint re-renders in en without reload")
+check(s1_en.message == "Update check returned HTTP 503.", "failure switches language without repeating terminal help")
 
 local u2 = load_updates()
 u2.start()
 local s2_en = u2.get()
 check(s2_en.status == "error", "reloaded updates restores error status")
-check(string.find(s2_en.message or "", "Update check returned HTTP 503.", 1, true) ~= nil, "reloaded updates renders persisted 503 in en")
-check(string.find(s2_en.message or "", "Run manually:", 1, true) ~= nil, "reloaded updates renders manual hint in en")
+check(s2_en.message == "Update check returned HTTP 503.", "reloaded updates renders persisted 503 in en")
 
 active_locale = "zh-Hans"
 local s2_zh = u2.get()
-check(string.find(s2_zh.message or "", "更新检查返回 HTTP 503。", 1, true) ~= nil, "reloaded updates switches back to zh-Hans")
-check(string.find(s2_zh.message or "", "可手动执行", 1, true) ~= nil, "reloaded updates manual hint switches back to zh-Hans")
+check(s2_zh.message == "更新检查返回 HTTP 503。", "reloaded updates switches back to zh-Hans")
+
+local prefs = updates_kv["plugin-updates:hal666:v1"]
+prefs.failure = {key = "updates.manual_hint", args = {message = prefs.failure, command = s2_zh.command}}
+local old_failure = load_updates()
+old_failure.start()
+check(old_failure.get().message == s2_zh.message, "errors saved by earlier versions omit the redundant command")
 
 -- Legacy string failure remains readable
 updates_kv["plugin-updates:hal666:v1"].failure = "Legacy error text"
@@ -733,6 +733,34 @@ active_locale = "zh-Hans"
 modules.panel.view(s, cx)
 check(s.update_snapshot.message == "更新检查返回 HTTP 503。", "panel.view refreshes update_snapshot in zh-Hans")
 modules.updates.get = saved_get
+
+-- Review is only a keyboard stop when there is a version to approve.
+local function update_controls(snapshot)
+    local settings = modules.panel.init(cx, {"settings"}, nil)
+    settings.update_snapshot = snapshot
+    local controls = {}
+    local function collect(n)
+        local act = n.props.actions and n.props.actions.click
+        if act then controls[act] = true end
+        for _, child in n.children do collect(child) end
+    end
+    collect(modules.panel.view(settings, cx).main)
+    return controls, settings
+end
+local normal, settings = update_controls(installed)
+check(normal["update-check"] and normal["update-copy"] and not normal["update-install"], "no install action after a completed update")
+settings.settings_focus = "resume-placement"
+modules.panel.key(settings, {name = "down"}, cx)
+check(settings.settings_focus == "update-check", "no hidden install stop after a completed update")
+local available = {status = "available", current_version = "1.0.1", latest_version = "1.0.2", automatic = true, auto_install = false}
+local ready, review = update_controls(available)
+check(ready["update-install"] and ready["update-check"], "manual recheck remains available alongside review")
+review.settings_focus = "resume-placement"
+modules.panel.key(review, {name = "down"}, cx)
+modules.updates.get = function() return available end
+modules.panel.key(review, {name = "enter"}, cx)
+modules.updates.get = saved_get
+check(review.confirm and review.confirm.version == "1.0.2" and review.confirm.focus == 1, "review opens a version-bound prompt with cancellation selected")
 
 print("i18n runtime: " .. tostring(assertions) .. " assertions passed (no model or network)")
 '''

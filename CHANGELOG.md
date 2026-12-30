@@ -6,6 +6,13 @@
 - Group live sessions by local project and keep multiple projects pinned, newest pin first.
 - Search, preview and resume local OMP, Claude Code, Codex and Pi history. Import local project folders from the previous SQLite library without changing it.
 
+## [1.0.3] — 2026-12-30
+
+### Changed
+
+- Plugin updates now show the version, check time and available action together. Review a new version or check again from the same row.
+- Failed updates show the reason once. The terminal command stays available separately, and keyboard navigation skips unavailable installation actions.
+
 ## [1.0.2] — 2026-12-30
 
 ### Fixed
