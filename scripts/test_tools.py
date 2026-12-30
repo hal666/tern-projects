@@ -185,6 +185,32 @@ fails(function() tools.plan({harness = "codex", cwd = unsafe}, {}) end, "safely"
 status = 1
 argv = show(unsafe, true)
 assert(#argv == 2 and argv[1] == [[C:\Windows\explorer.exe]] and argv[2] == unsafe)
+
+-- An unavailable native dialog falls back; an explicit cancellation must not.
+local output = unsafe
+tern.process.run = function(args, opts, cb)
+    assert(args[1] == [[C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe]])
+    assert(opts.env.TERN_PROJECTS_START == unsafe and not table.concat(args):find(unsafe, 1, true))
+    cb({status = status, stdout = output})
+end
+local function pick()
+    local answer
+    folders.pick(unsafe, function(data, err)
+        assert(not answer)
+        answer = data or {error = err}
+    end)
+    return assert(answer)
+end
+status = 0
+assert(pick().path == unsafe)
+output = ""
+assert(next(pick()) == nil)
+output = [[\\server\share]]
+assert(pick().error:find("local folder", 1, true))
+status = 1
+assert(pick().unavailable)
+tern.process.run = function() error("unavailable") end
+assert(pick().unavailable)
 '''
 
 

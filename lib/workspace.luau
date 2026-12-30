@@ -202,6 +202,7 @@ local function execute(payload: any, checkpoint: () -> ()): any
 end
 
 function workspace.request(payload: any, reply: (any?, string?) -> (), current: (() -> boolean)?)
+	if payload.op == "pick-folder" then folders.pick(payload.start, reply); return end
 	if payload.op == "show-folder" then folders.show(payload.path, reply); return end
 	history.run(function(checkpoint) return execute(payload, checkpoint) end, reply, current)
 end

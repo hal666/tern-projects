@@ -42,7 +42,7 @@ tern plugin reload                                   # Reload plugin in running 
 | Area | Responsibility |
 | --- | --- |
 | `host.luau` | Host process: start update checks, register the panel, manage shared state. |
-| `window.luau` | Window process: shortcuts, native settings, toggles, and the `tern-projects://launch`, `follow`, `live` and `focus` routes. |
+| `window.luau` | Window process: shortcuts, native settings, toggles, and the `tern-projects://launch`, `pick-folder`, `follow`, `live` and `focus` routes. |
 | `lib/sidebar.luau` | Window-only: omnipresent sidebar — keeps the Projects panel pinned left in the shown tab, open state and width, Projects toggle. |
 | `lib/sidebar-view.luau` | Live status, harness icons and file/title matching. |
 | `lib/live-agents.luau` | Window-only: publishes Tern agent state (working, needs input, unseen done/failed) to Projects panels. |

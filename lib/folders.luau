@@ -112,6 +112,64 @@ function folders.list(payload: any, checkpoint: (() -> ())?): any
 	return {path = path, parent = parent, entries = entries, total = #names}
 end
 
+-- Windows PowerShell ships with .NET Framework, whose FolderBrowserDialog is
+-- the old tree view. Use WinForms' IFileDialog bridge in folder mode instead.
+-- Only fixed code goes to -Command; paths and localized text are data.
+local WINDOWS_PICKER = [[
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
+$open = New-Object System.Windows.Forms.OpenFileDialog
+$open.Title = $env:TERN_PROJECTS_TITLE
+if ([IO.Directory]::Exists($env:TERN_PROJECTS_START)) {
+    $open.InitialDirectory = $env:TERN_PROJECTS_START
+}
+$flags = [Reflection.BindingFlags]'Instance,NonPublic'
+$type = $open.GetType()
+$create = $type.GetMethod('CreateVistaDialog', $flags)
+$dialog = $create.Invoke($open, $null)
+$type.GetMethod('OnBeforeVistaDialog', $flags).Invoke($open, @($dialog))
+$set = $create.ReturnType.GetMethod('SetOptions')
+$options = [Enum]::Parse($set.GetParameters()[0].ParameterType,
+    'FOS_PICKFOLDERS, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FOS_NOCHANGEDIR')
+$set.Invoke($dialog, @($options))
+# The daemon isn't the foreground process. Keep the dialog above Tern,
+# but never make another application its owner if the user switched away.
+$native = $type.Assembly.GetType('System.Windows.Forms.UnsafeNativeMethods')
+$front = $native.GetMethod('GetForegroundWindow', [Reflection.BindingFlags]'Static,Public,NonPublic').Invoke($null, $null)
+$owner = [IntPtr]::Zero
+if ([Diagnostics.Process]::GetProcessesByName('tern').MainWindowHandle -contains $front) {
+    $owner = $front
+}
+$result = $create.ReturnType.GetMethod('Show').Invoke($dialog, @($owner))
+if ($result -eq -2147023673) { exit 0 } # HRESULT_FROM_WIN32(ERROR_CANCELLED)
+[Runtime.InteropServices.Marshal]::ThrowExceptionForHR($result)
+$path = $type.GetMethod('ProcessVistaFiles', $flags).Invoke($open, @($dialog))[0]
+$bytes = [Text.Encoding]::UTF8.GetBytes($path)
+[Console]::OpenStandardOutput().Write($bytes, 0, $bytes.Length)
+]]
+
+function folders.pick(start: string?, reply: (any?, string?) -> ())
+	local root = tern.getenv("SystemRoot") or tern.getenv("WINDIR")
+	if tern.runtime.os ~= "windows" or not root or not folders.absolute(root) then
+		reply({unavailable = true}, nil)
+		return
+	end
+	local system = root .. "\\System32"
+	local argv = {system .. "\\WindowsPowerShell\\v1.0\\powershell.exe",
+		"-NoProfile", "-NonInteractive", "-STA", "-WindowStyle", "Hidden", "-Command", WINDOWS_PICKER}
+	local env = {
+		TERN_PROJECTS_START = if start and folders.absolute(start) then start else "",
+		TERN_PROJECTS_TITLE = i18n.t("editor.browser_title_add", "Add folder"),
+	}
+	local started = pcall(tern.process.run, argv, {cwd = system, env = env}, function(result: any)
+		if result.status ~= 0 then reply({unavailable = true}, nil)
+		elseif result.stdout == "" then reply({}, nil) -- Cancel is not a request for another picker.
+		elseif not folders.absolute(result.stdout) then reply(nil, i18n.t("folders.invalid_path", "Enter a local folder path."))
+		else reply({path = result.stdout}, nil) end
+	end)
+	if not started then reply({unavailable = true}, nil) end
+end
+
 local function file_manager(path: string): {string}
 	if not folders.absolute(path) then invalid() end
 	local dir = folders.resolve(path)

@@ -247,6 +247,20 @@ local function project_agent(cx: SessionContext, origin: PaneInfo, cwd: string, 
 	return true
 end
 
+-- Only the clicking window knows whether the panel's host is its desktop.
+-- A link never supplies a path or starts a process; it answers a pending click.
+tern.route.link(function(link: any, cx: SessionContext)
+	local id = link.url:match("^tern%-projects://pick%-folder%?(%d+)$")
+	if not id then return nil end
+	local origin = find_pane(cx, link.pane)
+	if origin and origin.block == KIND then
+		local host = cx.hosts:current()
+		local here = tern.runtime.os == "windows" and host.kind == "local" and table.find(host.panes, origin.pane) ~= nil
+		cx.session:event(origin.pane, {ev = "action", id = "main", act = if here then "folder-local" else "folder-remote", value = id})
+	end
+	return {handled = true}
+end)
+
 -- Host-generated commands must execute only on the originating local window.
 tern.route.link(function(link: any, cx: SessionContext)
 	local q = string.match(link.url, "^tern%-projects://launch%?(.*)$")

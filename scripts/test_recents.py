@@ -41,7 +41,7 @@ local pinned = {}
 local projects, snapshot_error, mutation_error = {}, nil, nil
 local snapshot_settings, ignored = {}, {}
 local calls, pending = {}, {}
-local modules = {picker = {}, resume = {}, updates = {get = function() return {local_build = true} end, subscribe = function() return function() end end}}
+local modules = {updates = {get = function() return {local_build = true} end, subscribe = function() return function() end end}}
 modules.workspace = {
     revision = function() return 0 end,
     scan = function(cb) cb({}) end,
@@ -113,6 +113,67 @@ end
 local function note(s, key) return s.rows[key] and s.rows[key].ref.label end
 local function start(saved)
     return panel.init(cx, {"projects", "/tmp/recents/repo"}, saved)
+end
+-- Only the originating Windows desktop may show a native folder dialog.
+do
+    tern.runtime.os = "windows"
+    local dir = [[D:\项目\A & B]]
+    local s = panel.init(cx, {"projects", [[D:\项目]]}); flush()
+    local function begin()
+        action(s, "create")
+        local id = opened[#opened]:match("^tern%-projects://pick%-folder%?(%d+)$")
+        check(id and not panel.view(s, cx).layer and #pending == 0, "Add folder skips the sidebar overlay while asking the window")
+        return id
+    end
+    local function dialog(id)
+        action(s, "folder-local", id)
+        action(s, "folder-local", id)
+        check(#pending == 1 and pending[1].payload.op == "pick-folder", "only one native dialog opens per click")
+        return table.remove(pending, 1)
+    end
+    local first = begin()
+    local cancel = dialog(first)
+    check(cancel.payload.start == [[D:\项目]], "native picker starts in the followed directory")
+    cancel.cb({})
+    check(not s.editor and #pending == 0, "cancel never opens a second picker or saves")
+    local second = begin()
+    action(s, "folder-local", first)
+    check(#pending == 0, "late desktop answer cannot accept the next request")
+    dialog(second).cb({path = dir})
+    local save = table.remove(pending, 1)
+    check(save.payload.op == "project-save" and save.payload.name == "A & B" and save.payload.folders[1] == dir, "selection saves once using the folder's name")
+    projects = {{id = "a", name = "A & B", folders = {dir}, sessions = {}}}
+    save.cb({project = projects[1]}); flush()
+    s.expanded["project:a"] = nil
+    dialog(begin()).cb({path = "d:/项目/a & b"})
+    check(s.expanded["project:a"] and not s.editor and #pending == 0, "picking a listed folder reveals it without saving")
+    dialog(begin()).cb({unavailable = true})
+    check(s.editor.browser and pending[1].payload.op == "folders", "an unavailable dialog falls back to the in-panel browser")
+    action(s, "close"); flush()
+    action(s, "folder-remote", begin())
+    check(s.editor.browser and pending[1].payload.op == "folders", "remote Windows panels browse on their host")
+    action(s, "close"); flush()
+    local draft = modules["project-editor"].new(projects[1])
+    s.editor = draft
+    action(s, "editor", "add-folder")
+    dialog(opened[#opened]:match("%d+$")).cb({})
+    check(s.editor == draft and #draft.folders == 1 and not draft.browser, "cancel keeps the edited project intact")
+    action(s, "editor", "add-folder")
+    dialog(opened[#opened]:match("%d+$")).cb({path = [[D:\项目\B]]})
+    check(draft.folders[2] == [[D:\项目\B]] and #pending == 0, "a new source folder only changes the draft")
+    action(s, "editor", "cancel")
+    local late = dialog(begin())
+    panel.unmount(s, cx)
+    late.cb({path = dir})
+    check(#pending == 0, "a closed panel cannot save a late selection")
+    tern.runtime.os = "linux"
+    projects = {}
+    local other = start(nil); flush()
+    action(other, "create")
+    check(other.editor.browser and pending[1].payload.op == "folders", "other systems keep the panel browser")
+    action(other, "close"); flush()
+    table.clear(opened)
+    table.clear(calls)
 end
 -- A previously enabled activity view keeps explicit pins without restoring either feed.
 do
@@ -604,7 +665,7 @@ settle()
 check(renders == renders_before, "a late library reply after unmount does not render")
 print("Projects panel: " .. tostring(assertions) .. " assertions passed (no model or network)")
 '''
-    names = ("i18n", "textfield", "fmt", "input", "ui", "batch", "project-editor", "picker", "resume", "chat-launch", "sidebar-view", "panel")
+    names = ("i18n", "textfield", "fmt", "input", "ui", "batch", "picker", "project-editor", "resume", "chat-launch", "sidebar-view", "panel")
     modules = []
     for name in names:
         path = root / ("blocks/panel.luau" if name == "panel" else f"lib/{name}.luau")

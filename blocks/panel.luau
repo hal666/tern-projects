@@ -291,6 +291,10 @@ end
 
 cancel_flow = function(s: any)
 	s.flow = (s.flow or 0) + 1
+	if s.editor and s.editor.picking then
+		s.editor.picking = nil
+		if s.editor.quick_create then s.editor = nil end
+	end
 	s.picker = nil; s.menu = nil; s.confirm = nil; s.batch = nil
 	end_launch_wait(s)
 	clear_launch_claim(s)
@@ -847,7 +851,13 @@ local custom_command_picker: (any, string?, string?, boolean?) -> ()
 local start_launch: (any, boolean, boolean?) -> ()
 local editor_intent: (any, string?, string?) -> ()
 
-local function add_project_folder(s: any, target: string)
+local function accept_project_folder(s: any, d: any, target: string)
+	if not d.quick_create then
+		editor.add_folder(d, target)
+		d.browser = nil; d.focus = "add-folder"
+		s.cx:render(); focus_editor_field(s)
+		return
+	end
 	-- Picking a listed folder again should reveal it rather than make a duplicate.
 	for _, project in s.projects do
 		local paths = project.folders
@@ -861,21 +871,51 @@ local function add_project_folder(s: any, target: string)
 			return
 		end
 	end
-	s.editor = editor.new(nil)
-	s.editor.quick_create = true
-	editor.add_folder(s.editor, target)
+	d.browser = nil
+	editor.add_folder(d, target)
 	editor_intent(s, "save", nil)
 end
 
 local function choose_project_folder(s: any)
-	cancel_flow(s)
-	local start = if s.ctx_cwd ~= "" then s.ctx_cwd else nil
-	s.editor = editor.new(nil)
-	s.editor.quick_create = true
-	-- Offer the current folder, but leave the input empty for a pasted absolute path.
-	editor.open_browser(s.editor, nil)
-	browse(s, start, {filter = ""})
-	s.cx:frame({{"focus", PATH_FIELD}})
+	local d = s.editor
+	-- Start beside an existing primary folder, or at the followed terminal.
+	local folder = d.folders[1]
+	local start = if folder then editor.split(folder) or folder elseif s.ctx_cwd ~= "" then s.ctx_cwd else nil
+	local function in_panel()
+		-- Quick add leaves the input empty for pasting an absolute path.
+		editor.open_browser(d, if d.quick_create or not folder then nil else start)
+		browse(s, start, if d.quick_create then {filter = ""} else nil)
+		s.cx:frame({{"focus", PATH_FIELD}})
+	end
+	if tern.runtime.os ~= "windows" then in_panel(); return end
+
+	-- A host can serve local and remote windows simultaneously. Ask the
+	-- originating client, not the window that last published live chats.
+	s.tokens.folder = (s.tokens.folder or 0) + 1
+	local pick: any = {id = tostring(s.tokens.folder)}
+	d.picking = pick
+	local function current(): boolean
+		return s.editor == d and d.picking == pick and live(s)
+	end
+	pick.answer = function(here: boolean)
+		if not current() then return end
+		pick.answer = nil
+		if not here then d.picking = nil; in_panel(); return end
+		workspace.request({op = "pick-folder", start = start}, function(data, err)
+			if not current() then return end
+			d.picking = nil
+			if err then
+				if d.quick_create then s.editor = nil end
+				toast(s, "error", i18n.t("panel.project.save_failed", "Couldn't save project"), fmt.error(err))
+			elseif data.unavailable then in_panel(); return
+			elseif data.path then accept_project_folder(s, d, data.path)
+			elseif d.quick_create then s.editor = nil end
+			s.cx:render()
+		end)
+	end
+	s.cx:open("tern-projects://pick-folder?" .. pick.id)
+	-- Clients without a window half cannot answer the link.
+	tern.timer(1500, function() if pick.answer then pick.answer(false) end end)
 end
 
 local function browser_intent(s: any, intent: string?, value: string?)
@@ -899,11 +939,8 @@ local function browser_intent(s: any, intent: string?, value: string?)
 			start_launch(s, d.choose_harness == true)
 			return
 		end
-		if d.quick_create then add_project_folder(s, target); return end
-		if table.find(d.folders, target) then return end
-		editor.add_folder(d, target)
-		d.browser = nil; d.focus = "add-folder"
-		s.cx:render(); focus_editor_field(s)
+		if not d.quick_create and table.find(d.folders, target) then return end
+		accept_project_folder(s, d, target)
 	end
 end
 editor_intent = function(s: any, intent: string?, value: string?)
@@ -911,15 +948,8 @@ editor_intent = function(s: any, intent: string?, value: string?)
 	if not d or not intent then return end
 	if intent == "focus" then focus_editor_field(s); return end
 	if intent == "cancel" then s.editor = nil; s.tokens.prefill = (s.tokens.prefill or 0) + 1; s.cx:frame({{"focus", NULL}}); return end
-	if intent == "browse" then
-		-- Start beside the primary local folder: related folders usually share its parent.
-		local folder = d.folders[1]
-		local start = if folder then editor.split(folder) or folder else nil
-		editor.open_browser(d, start)
-		browse(s, start)
-		s.cx:frame({{"focus", PATH_FIELD}})
-		return
-	end
+	if d.picking then return end
+	if intent == "browse" then choose_project_folder(s); return end
 	if intent == "save" then
 		if s.busy then return end
 		d.attempted = true
@@ -1924,7 +1954,11 @@ action = function(s: any, act: string, value: string?)
 		s.page = 0
 		rebuild(s)
 		if s.show_pinned then reload(s) end
-	elseif act == "create" and s.mode == "projects" then choose_project_folder(s)
+	elseif act == "create" and s.mode == "projects" then
+		cancel_flow(s)
+		s.editor = editor.new(nil)
+		s.editor.quick_create = true
+		choose_project_folder(s)
 	elseif act == "create" then open_editor(s, nil)
 	elseif act == "quick-chat" then new_chat(s, fmt.unpct(value or ""), false, true)
 	elseif act == "refresh" then refresh(s)
@@ -2832,6 +2866,7 @@ local panel: BlockDef<any> = {
 		end
 		if s.editor then
 			local d = s.editor
+			if d.picking and k.name ~= "escape" then return true end
 			if d.browser then
 				local handled, intent, value = editor.browser_key(d, k)
 				browser_intent(s, intent, value)
@@ -2904,6 +2939,11 @@ local panel: BlockDef<any> = {
 				end
 				cx:render()
 			end
+			return
+		end
+		if name == "action" and (ev.act == "folder-local" or ev.act == "folder-remote") then
+			local pick = s.editor and s.editor.picking
+			if pick and pick.id == ev.value and pick.answer then pick.answer(ev.act == "folder-local") end
 			return
 		end
 		if name == "action" and ev.act == "follow-cwd" then

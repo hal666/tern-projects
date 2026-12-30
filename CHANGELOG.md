@@ -6,6 +6,13 @@
 - Group live sessions by local project and keep multiple projects pinned, newest pin first.
 - Search, preview and resume local OMP, Claude Code, Codex and Pi history. Import local project folders from the previous SQLite library without changing it.
 
+## [1.0.5] — 2026-12-30
+
+### Changed
+
+- **Add folder** now opens the Windows folder dialog on the local desktop. Cancel returns to the sidebar without adding a project.
+- Remote connections and other platforms keep the sidebar folder browser. Windows also uses it if the system dialog cannot open.
+
 ## [1.0.4] — 2026-12-30
 
 ### Changed

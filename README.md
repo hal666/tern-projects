@@ -21,7 +21,7 @@ tern plugin install github.com/hal666/tern-projects
 ### 第一次使用
 
 1. 按 `Ctrl+Alt+B`（macOS：`⌥⌘B`），或在命令面板中选择 **工作区**。
-2. 点右上角的 **添加文件夹**。在侧栏内浏览，或在输入框粘贴项目的绝对路径，确认添加。子目录中的会话也会归入项目。
+2. 点右上角的 **添加文件夹**。在 Windows 本机直接用系统窗口选择项目目录。其他平台、远程连接或系统窗口不可用时，在侧栏内浏览或粘贴绝对路径。子目录中的会话也会归入项目。
 3. 点项目右侧的 **＋** 新建会话，或在项目目录的终端中直接运行 `omp` 等工具。已打开的会话会出现在项目下，无需先发送消息。
 
 ## 侧栏用法
@@ -154,7 +154,7 @@ Windows 旧版如果在设置中更新时报 `os error 32`，请在插件安装�
 **Tern Projects** is a pure Luau sidebar for [Tern](https://stencil.so/tern). Group live AI sessions by folder, focus an existing pane, or search and resume local OMP, Claude Code, Codex and Pi conversations.
 
 1. Install the unzipped folder containing `plugin.toml` via Tern Settings → Plugins → Install. With Git, run `tern plugin install github.com/hal666/tern-projects`. No compiler or separate indexer is needed.
-2. Press `Ctrl+Alt+B` on Windows/Linux or `⌥⌘B` on macOS. Choose **Add folder**. Projects appear only after you add them.
+2. Press `Ctrl+Alt+B` on Windows/Linux or `⌥⌘B` on macOS. **Add folder** opens the Windows folder dialog on a local desktop. On other platforms, remote connections or when the dialog is unavailable, browse or paste a path in the sidebar.
 3. Click **+** to start Tern’s default agent, **History** for closed chats, or the **pin** to keep a project at the top. Multiple pins are supported, newest first.
 4. Click a live chat to focus it. Double-click a history entry to resume, or press `Space` in the project list for a read-only preview.
 
